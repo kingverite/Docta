@@ -260,18 +260,18 @@ export default async function handler(
       updatedAt: new Date(),
     });
 
-    // =========================================
-    // 6. URLS DE RETOUR ET WEBHOOK
-    // =========================================
+   // =========================================
+// 6. URLS DE RETOUR ET WEBHOOK
+// =========================================
 
-    const callbackUrl =
-      `${siteUrl}/api/gofreshpay/webhook`;
+const callbackUrl =
+  `${siteUrl}/api/gofreshpay/webhook`;
 
-    const returnUrl =
-      `${siteUrl}/paiement/carte/retour`;
+const returnUrl =
+  `${siteUrl}/paiements/visa/resultat`;
 
-    const cancelUrl =
-      `${siteUrl}/paiement/carte/annule`;
+const cancelUrl =
+  `${siteUrl}/paiements/visa/annule`;
 
     // =========================================
     // 7. CONSTRUCTION DE LA REQUÊTE FRESHPAY
