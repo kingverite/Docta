@@ -1,6 +1,10 @@
 // pages/api/apiResultats.ts
 import { NextApiRequest, NextApiResponse } from "next";
-import { db } from "@/lib/firebaseAdmin";
+//import { db } from "@/lib/firebaseAdmin";
+
+
+import { collection, getDocs, query, where } from "firebase/firestore";
+import { db } from "../../lib/firebase";
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   const username = req.query.username as string;
@@ -9,7 +13,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     return res.status(400).json({ error: "Nom d'utilisateur manquant." });
   }
 
-  try {
+  /*try {
     const collections = await db.listCollections();
     let results: any[] = [];
 
@@ -29,7 +33,26 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     }
 
     res.status(200).json(results);
-  } catch (error) {
+  }*/ 
+ try {
+ 
+     const q = query(
+       collection(db, "consultation"),
+       where("username", "==", username)
+     );
+ 
+     const querySnapshot = await getDocs(q);
+ 
+     const consultations = querySnapshot.docs.map(doc => ({
+       id: doc.id,
+       ...doc.data()
+     }));
+ 
+     res.status(200).json(consultations);
+ 
+   } 
+
+    catch (error) {
     console.error("Erreur Firestore:", error);
     res.status(500).json({ error: "Erreur lors de la récupération des données.", message: (error as Error).message });
   }

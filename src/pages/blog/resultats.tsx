@@ -255,7 +255,7 @@ if (ordonnanceFile) {
               }}
               onClick={() => {
                 setSelectedConsultation(consultation);
-                fetchHistorique(consultation.ficheNumero, consultation.statutCollection);
+                fetchHistorique(consultation.ficheNumero, consultation.specialite);
               }}
             >
               {consultation.ficheNumero} ({consultation.statutCollection})
