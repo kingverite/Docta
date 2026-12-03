@@ -258,7 +258,7 @@ if (ordonnanceFile) {
                 fetchHistorique(consultation.ficheNumero, consultation.specialite);
               }}
             >
-              {consultation.ficheNumero} ({consultation.statutCollection})
+              {consultation.ficheNumero} ({consultation.specialite})
             </li>
           ))}
         </ul>
