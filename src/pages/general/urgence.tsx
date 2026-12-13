@@ -278,9 +278,14 @@ setMessage("");
 try {
   const token = await user.getIdToken();
 
+  const finalData = {
+        ...form,
+        specialite: "Urgence",
+      };
+
   const response = await axios.post(
     "/api/apiConsultation",
-    form,
+    finalData,
     {
       headers: {
         Authorization: `Bearer ${token}`,
