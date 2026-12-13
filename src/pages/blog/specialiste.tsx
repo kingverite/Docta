@@ -27,7 +27,7 @@ export default function Specialiste() {
           <li><Link href="/blog/MedecineInterne">Medecine Interne</Link></li>
           <li><Link href="/blog/Pediatre">Pédiatrie</Link></li>
             <li><Link href="/blog/Gynecologue">Gynécologie et obstétrique</Link></li>
-            <li><Link href="/blog/Dermologue">Dermologie</Link></li>
+            
 
            {/* <li><Link href="/blog/Neurochirurgien">Churirgie</Link></li>
             <li><Link href="/blog/Vaccin">Autres</Link></li>
@@ -49,7 +49,7 @@ export default function Specialiste() {
           <li>
         <Link href="/blog/pageAcceuil">Acceuil</Link>
       </li>
-            <li>Réception</li>
+            
             <li><Link href="/general/general">Médecin généraliste</Link></li>
             <li><Link href="/general/urgence">Urgence</Link></li>
           </ul>
@@ -58,8 +58,7 @@ export default function Specialiste() {
 
       {/* Main Content */}
       <main className={styles.content2}>
-        <h2>Médecins Spécialistes</h2>
-        <p>Bienvenue sur la page des spécialités médicales. Cliquez sur une spécialité pour en savoir plus.</p>
+        
       </main>
 
       {/* Overlay */}

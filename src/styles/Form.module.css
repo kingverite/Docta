@@ -1131,7 +1131,7 @@
     background-color: #d1ecf1;
     padding: 2rem;
     border-radius: 8px;
-    color: rgb(255, 255, 255);
+    color: rgb(19, 2, 56);
   }
 
 /*/////////////////////////////CARDPAIEMENT CSS///////////////////////////////////////////////////*/
@@ -1227,6 +1227,353 @@
   .row {
     grid-template-columns: 1fr;
   }
+}
+
+.texteNoir {
+  color: #000000 !important;
+}
+/* =========================================
+   ///////////////////////////////://///GESTION DES MÉDECINS/////////////////////
+========================================= */
+
+.medecinsSection {
+  width: 100%;
+  margin-top: 40px;
+  padding: 20px;
+  background: #ffffff;
+  border-radius: 10px;
+  box-shadow: 0 3px 12px rgba(0, 0, 0, 0.08);
+}
+
+.medecinsHeader {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 20px;
+}
+
+.medecinsTitle {
+  font-size: 21px;
+  font-weight: bold;
+  color: #263238;
+}
+
+.medecinsCount {
+  background: #e8f0fe;
+  color: #174ea6;
+  padding: 7px 12px;
+  border-radius: 20px;
+  font-weight: bold;
+}
+
+.medecinsSearch {
+  width: 100%;
+  padding: 12px;
+  margin-bottom: 20px;
+  border: 1px solid #ccc;
+  border-radius: 7px;
+  font-size: 15px;
+}
+
+.medecinsTableContainer {
+  width: 100%;
+  overflow-x: auto;
+}
+
+.medecinsTable {
+  width: 100%;
+  min-width: 700px;
+  border-collapse: collapse;
+  background: white;
+}
+
+.medecinsTable th,
+.medecinsTable td {
+  padding: 13px 10px;
+  border: 1px solid #e5e7eb;
+  text-align: center;
+}
+
+.medecinsTable th {
+  background: #176b45;
+  color: white;
+  font-size: 14px;
+}
+
+.medecinsTable tbody tr:nth-child(even) {
+  background: #f8fafc;
+}
+
+.medecinsTable tbody tr:hover {
+  background: #edf5ff;
+}
+
+.statusPending,
+.statusActive,
+.statusUnverified {
+  display: inline-block;
+  padding: 6px 10px;
+  border-radius: 20px;
+  font-size: 12px;
+  font-weight: bold;
+}
+
+.statusPending {
+  background: #fff3cd;
+  color: #856404;
+}
+
+.statusActive {
+  background: #d1fae5;
+  color: #065f46;
+}
+
+.statusUnverified {
+  background: #fee2e2;
+  color: #991b1b;
+}
+
+.activateButton {
+  padding: 9px 13px;
+  border: none;
+  border-radius: 6px;
+  background: #159447;
+  color: white;
+  cursor: pointer;
+  font-weight: bold;
+}
+
+.activateButton:hover {
+  background: #107438;
+}
+
+.deactivateButton {
+  padding: 9px 13px;
+  border: none;
+  border-radius: 6px;
+  background: #dc3545;
+  color: white;
+  cursor: pointer;
+  font-weight: bold;
+}
+
+.activateButton:disabled,
+.deactivateButton:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.refreshButton {
+  padding: 10px 15px;
+  border: none;
+  border-radius: 6px;
+  background: #176bba;
+  color: white;
+  cursor: pointer;
+}
+
+.emptyMedecins {
+  padding: 25px;
+  text-align: center;
+  color: #777;
+}
+
+@media screen and (max-width: 768px) {
+  .medecinsSection {
+    padding: 12px;
+  }
+
+  .medecinsTitle {
+    font-size: 18px;
+  }
+
+  .medecinsTable th,
+  .medecinsTable td {
+    padding: 10px 7px;
+  }
+}
+
+/* =========================================
+   ESPACE BROUILLON
+========================================= */
+
+.brouillonContainer {
+  width: 100%;
+  max-width: 650px;
+  margin: 25px auto;
+  padding: 25px;
+  background: #f5f9ff;
+  border: 1px solid #c9ddf5;
+  border-radius: 12px;
+  box-sizing: border-box;
+}
+
+.brouillonHeader {
+  text-align: center;
+  margin-bottom: 25px;
+}
+
+.brouillonHeader h3 {
+  color: #174b83;
+  font-size: 21px;
+  margin-bottom: 10px;
+}
+
+.brouillonHeader p {
+  color: #555;
+  font-size: 15px;
+  line-height: 1.6;
+}
+
+/* =========================================
+   BOUTONS BROUILLON
+========================================= */
+
+.brouillonActions {
+  display: flex;
+  justify-content: center;
+  gap: 15px;
+  flex-wrap: wrap;
+}
+
+.btnReprendre,
+.btnNouveau {
+  flex: 1;
+  min-width: 200px;
+  padding: 14px 18px;
+  border: none;
+  border-radius: 8px;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.25s ease;
+}
+
+/* Bouton reprendre */
+
+.btnReprendre {
+  background: #1976d2;
+  color: white;
+}
+
+.btnReprendre:hover {
+  background: #125ca5;
+  transform: translateY(-2px);
+}
+
+/* Bouton nouveau formulaire */
+
+.btnNouveau {
+  background: #e5e7eb;
+  color: #333;
+  border: 1px solid #d1d5db;
+}
+
+.btnNouveau:hover {
+  background: #d1d5db;
+  transform: translateY(-2px);
+}
+
+/* Information */
+
+.brouillonInfo {
+  display: block;
+  text-align: center;
+  margin-top: 18px;
+  color: #666;
+  font-size: 12px;
+}
+
+/* =========================================
+   RESPONSIVE MOBILE
+========================================= */
+
+@media (max-width: 600px) {
+  .brouillonContainer {
+    padding: 18px;
+  }
+
+  .brouillonActions {
+    flex-direction: column;
+  }
+
+  .btnReprendre,
+  .btnNouveau {
+    width: 100%;
+    min-width: 100%;
+  }
+}
+
+
+/* =========================================
+   /////////////////////////STYLE DE LA PAGE PAIMENT GENERAL//////////////////
+========================================= */
+.containerRedirectionPaiement {
+  min-height: 100vh;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  padding: 20px;
+  background: #f4f6f9;
+}
+
+.cardRedirectionPaiement {
+  width: 100%;
+  max-width: 500px;
+  padding: 35px 25px;
+  background: #ffffff;
+  border-radius: 15px;
+  text-align: center;
+  box-shadow: 0 5px 25px rgba(0, 0, 0, 0.08);
+}
+
+.cardRedirectionPaiement h1 {
+  color: #222;
+  font-size: 26px;
+  margin-bottom: 15px;
+}
+
+.cardRedirectionPaiement p {
+  color: #555;
+  font-size: 16px;
+  line-height: 1.6;
+  margin-bottom: 30px;
+}
+
+.buttonsRedirectionPaiement {
+  display: flex;
+  flex-direction: column;
+  gap: 15px;
+}
+
+.mobileButtonRedirectionPaiement,
+.cardButtonRedirectionPaiement {
+  display: block;
+  padding: 15px;
+  border-radius: 8px;
+  color: white;
+  text-decoration: none;
+  font-weight: bold;
+  font-size: 16px;
+  transition: 0.3s;
+}
+
+.mobileButtonRedirectionPaiement {
+  background: #087bdb;
+}
+
+.mobileButtonRedirectionPaiement:hover {
+  background: #0562b0;
+}
+
+.cardButtonRedirectionPaiement {
+  background: #198754;
+}
+
+.cardButtonRedirectionPaiement:hover {
+  background: #126b41;
 }
 
  

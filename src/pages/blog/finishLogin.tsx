@@ -1,96 +1,267 @@
-import { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/router";
-import { getClientAuth } from "@/lib/firebase";
-import { isSignInWithEmailLink, signInWithEmailLink } from "firebase/auth";
-import { getFirestore, doc, getDoc } from "firebase/firestore";
+
+import { getClientAuth, db } from "@/lib/firebase";
+
+import {
+  isSignInWithEmailLink,
+  signInWithEmailLink,
+  signOut,
+} from "firebase/auth";
+
+import {
+  doc,
+  getDoc,
+  updateDoc,
+  serverTimestamp,
+} from "firebase/firestore";
+
 import Cookies from "js-cookie";
 import styles from "@/styles/Form.module.css";
 
-const FinishLogin = () => {
+const FinishLogin: React.FC = () => {
   const router = useRouter();
-  const [message, setMessage] = useState("");
+
+  const [emailInput, setEmailInput] = useState("");
+  const [message, setMessage] = useState("Vérification du lien...");
+  const [loading, setLoading] = useState(false);
+  const [needEmail, setNeedEmail] = useState(false);
   const [notFound, setNotFound] = useState(false);
 
+  const processingRef = useRef(false);
+
   useEffect(() => {
-    const completeLogin = async () => {
-      try {
-        if (typeof window === "undefined") return;
+    if (typeof window === "undefined") return;
 
-        const auth = getClientAuth(); // ✅ IMPORTANT
+    const auth = getClientAuth();
 
-        const email = window.localStorage.getItem("emailForSignIn");
+    if (!isSignInWithEmailLink(auth, window.location.href)) {
+      setMessage("Lien invalide ou expiré.");
+      return;
+    }
 
-        if (!email || !isSignInWithEmailLink(auth, window.location.href)) {
-          setMessage("Lien invalide ou expiré.");
+    const savedEmail =
+      window.localStorage.getItem("emailForSignIn");
+
+    if (savedEmail) {
+      completeLogin(savedEmail);
+    } else {
+      setNeedEmail(true);
+      setMessage(
+        "Veuillez saisir votre adresse e-mail pour continuer."
+      );
+    }
+  }, []);
+
+  const completeLogin = async (userEmail: string) => {
+    if (processingRef.current) return;
+
+    processingRef.current = true;
+    setLoading(true);
+    setMessage("Authentification en cours...");
+    setNotFound(false);
+
+    const normalizedEmail = userEmail.trim().toLowerCase();
+
+    try {
+      const auth = getClientAuth();
+
+      // Vérifier le lien Firebase
+      if (!isSignInWithEmailLink(auth, window.location.href)) {
+        setMessage("Lien invalide ou expiré.");
+        return;
+      }
+
+      // Authentification avec le lien reçu
+      const result = await signInWithEmailLink(
+        auth,
+        normalizedEmail,
+        window.location.href
+      );
+
+      const user = result.user;
+
+      // Vérifier l'adresse réellement authentifiée
+      if (
+        !user.email ||
+        user.email.toLowerCase() !== normalizedEmail
+      ) {
+        await signOut(auth);
+        setMessage("L'adresse e-mail ne correspond pas.");
+        return;
+      }
+
+      // Récupérer le compte Firestore
+      const userRef = doc(
+        db,
+        "utilisateurs",
+        normalizedEmail
+      );
+
+      const docSnap = await getDoc(userRef);
+
+      if (!docSnap.exists()) {
+        await signOut(auth);
+
+        setNotFound(true);
+        setMessage(
+          "Aucun compte n'est associé à cette adresse."
+        );
+        return;
+      }
+
+      const userData = docSnap.data();
+
+      // Vérifier le rôle
+      const statut = userData.statut;
+
+      if (
+        !["patient", "medecin", "admin"].includes(statut)
+      ) {
+        await signOut(auth);
+        setMessage(
+          "Le rôle de ce compte est invalide. Contactez l'administration."
+        );
+        return;
+      }
+
+      // Enregistrer les informations de vérification
+      await updateDoc(userRef, {
+        uid: user.uid,
+        emailVerified: user.emailVerified,
+        verifiedAt: serverTimestamp(),
+      });
+
+      const username = userData.username || "";
+
+      // Supprimer l'adresse mémorisée
+      window.localStorage.removeItem("emailForSignIn");
+
+      // Enregistrer les cookies utilisés par le projet
+      Cookies.set("email", normalizedEmail, {
+        expires: 7,
+      });
+
+      Cookies.set("username", username, {
+        expires: 7,
+      });
+
+      Cookies.set("statut", statut, {
+        expires: 7,
+      });
+
+      setMessage("Authentification réussie. Redirection...");
+
+      // Redirection selon le rôle
+      if (statut === "patient") {
+        await router.push("/blog/pageAcceuil");
+      } else if (statut === "admin") {
+        await router.push("/blog/pageDocta");
+      } else if (statut === "medecin") {
+        // Vérifier que le médecin est actif
+        if (userData.accountStatus !== "active") {
+          setMessage(
+            "Votre compte médecin est en attente d'activation."
+          );
           return;
         }
 
-        const result = await signInWithEmailLink(
-          auth,
-          email,
-          window.location.href
-        );
-
-        window.localStorage.removeItem("emailForSignIn");
-
-        const db = getFirestore();
-        const userRef = doc(db, "utilisateurs", email);
-        const docSnap = await getDoc(userRef);
-
-        if (docSnap.exists()) {
-          const userData = docSnap.data();
-          const statut = userData.statut || "patient";
-          const username = userData.username || "";
-
-          Cookies.set("email", email, { expires: 7 });
-          Cookies.set("username", username, { expires: 7 });
-          Cookies.set("statut", statut, { expires: 7 });
-
-          if (statut === "patient") {
-            router.push("/blog/pageAcceuil");
-          } else if (statut === "pediatre") {
-            router.push("/blog/consPediatre");
-          } else if (statut === "generaliste") {
-            router.push("/blog/consGeneral");
-          } else {
-            router.push("/blog/Docta");
-          }
-        } else {
-          setNotFound(true);
-        }
-      } catch (error: any) {
-        console.error("Erreur de connexion :", error.message);
-        setMessage("Erreur de connexion.");
+        await router.push("/blog/Docta");
       }
-    };
 
-    completeLogin();
-  }, [router]);
+    } catch (error: any) {
+      console.error("Erreur d'authentification :", error);
 
-  const handleRedirectToSignup = (e: React.FormEvent) => {
-    e.preventDefault();
-    router.push("/blog/pageEnregistrementPatient");
+      if (error.code === "auth/invalid-email") {
+        setMessage("L'adresse e-mail saisie est invalide.");
+      } else if (
+        error.code === "auth/expired-action-code"
+      ) {
+        setMessage(
+          "Ce lien a expiré. Demandez un nouveau lien."
+        );
+      } else if (
+        error.code === "auth/invalid-action-code"
+      ) {
+        setMessage(
+          "Ce lien est invalide ou a déjà été utilisé."
+        );
+      } else {
+        setMessage(
+          "Une erreur est survenue pendant l'authentification."
+        );
+      }
+
+    } finally {
+      setLoading(false);
+      processingRef.current = false;
+    }
   };
 
-  if (notFound) {
-    return (
-      <div className={styles.page}>
-        <div className={styles.containerL}>
-          <h1 className={styles.title}>Ce compte n'existe pas</h1>
-          <form className={styles.form} onSubmit={handleRedirectToSignup}>
-            <button type="submit" className={styles.button}>
-              Cliquez pour créer un compte
-            </button>
-          </form>
-        </div>
-      </div>
-    );
-  }
+  const handleEmailSubmit = (
+    e: React.FormEvent<HTMLFormElement>
+  ) => {
+    e.preventDefault();
+
+    const normalizedEmail = emailInput.trim().toLowerCase();
+
+    if (!normalizedEmail) {
+      setMessage("Veuillez saisir votre adresse e-mail.");
+      return;
+    }
+
+    completeLogin(normalizedEmail);
+  };
 
   return (
-    <div style={{ padding: "2rem" }}>
-      <h2>Connexion en cours...</h2>
-      <p>{message}</p>
+    <div className={styles.page}>
+      <div className={styles.containerL}>
+        <h1 className={styles.title}>
+          Vérification du compte
+        </h1>
+
+        {needEmail && (
+          <form
+            className={styles.form}
+            onSubmit={handleEmailSubmit}
+          >
+            <p>
+              Saisissez l'adresse e-mail à laquelle vous
+              avez reçu le lien.
+            </p>
+
+            <input
+              type="email"
+              placeholder="Votre adresse e-mail"
+              value={emailInput}
+              onChange={(e) =>
+                setEmailInput(e.target.value)
+              }
+              className={styles.input}
+              required
+              disabled={loading}
+            />
+
+            <button
+              type="submit"
+              className={styles.button}
+              disabled={loading}
+            >
+              {loading
+                ? "Vérification..."
+                : "Continuer"}
+            </button>
+          </form>
+        )}
+
+        {notFound && (
+          <p className={styles.message}>
+            Ce compte n'est pas enregistré dans notre système.
+          </p>
+        )}
+
+        <p className={styles.message}>{message}</p>
+      </div>
     </div>
   );
 };
