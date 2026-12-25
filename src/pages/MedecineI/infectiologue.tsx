@@ -443,7 +443,7 @@ const MedicalForm = () => {
 
       // REDIRECTION VERS RESULTAT2.TSX
       setTimeout(() => {
-        router.push("/blog/resultat2");
+        router.push("/blog/resultats");
       }, 3000);
     } catch (error: unknown) {
       console.error("Erreur de sauvegarde :", error);

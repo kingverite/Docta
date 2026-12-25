@@ -70,6 +70,19 @@ interface CPNResponse {
   specialite: string;
 }
 
+interface GrossesseResponse {
+  success: boolean;
+  message?: string;
+  grossesseEnCours?: {
+    grossesseId: string;
+    cpn1Enregistre: boolean;
+    cpn2Enregistre: boolean;
+    cpn3Enregistre: boolean;
+  } | null;
+  prochainTrimestre?: "Premier" | "Deuxième" | "Troisième" | null;
+  nouvelleGrossesseAutorisee?: boolean;
+}
+
 const initialForm: MedicalFormData = {
   sexe: "",
   age: "",
@@ -153,6 +166,16 @@ const MedicalForm = () => {
   const [pretPourSauvegarde, setPretPourSauvegarde] =
     useState(false);
 
+  // Protection automatique CPN1
+  const [checkingGrossesse, setCheckingGrossesse] =
+    useState(true);
+
+  const [cpn1Autorisee, setCpn1Autorisee] =
+    useState(false);
+
+  const [erreurVerification, setErreurVerification] =
+    useState("");
+
   // =====================================================
   // AUTHENTIFICATION FIREBASE
   // =====================================================
@@ -178,6 +201,88 @@ const MedicalForm = () => {
 
     return () => unsubscribe();
   }, [router]);
+
+  // =====================================================
+  // VÉRIFICATION AUTOMATIQUE DE L'AUTORISATION CPN1
+  // =====================================================
+
+  useEffect(() => {
+    if (!user) return;
+
+    let cancelled = false;
+
+    const verifierGrossesse = async () => {
+      setCheckingGrossesse(true);
+      setErreurVerification("");
+      setCpn1Autorisee(false);
+
+      try {
+        const token = await user.getIdToken();
+
+        const response = await axios.get< GrossesseResponse >(
+          "/api/apiGrossessesCPN",
+          {
+            headers: {
+              Authorization: `Bearer ${token}`,
+            },
+          }
+        );
+
+        if (cancelled) return;
+
+        if (!response.data.success) {
+          throw new Error(
+            response.data.message ||
+              "Impossible de vérifier votre dossier."
+          );
+        }
+
+        const prochainTrimestre =
+          response.data.prochainTrimestre;
+
+        // CPN1 autorisée uniquement lorsqu'aucune
+        // grossesse précédente n'est incomplète.
+        setCpn1Autorisee(
+          prochainTrimestre === "Premier" &&
+          response.data.nouvelleGrossesseAutorisee === true
+        );
+
+      } catch (error) {
+        console.error(
+          "Erreur de vérification CPN1 :",
+          error
+        );
+
+        if (!cancelled) {
+          setCpn1Autorisee(false);
+
+          if (axios.isAxiosError(error)) {
+            setErreurVerification(
+              error.response?.data?.message ||
+                "Impossible de vérifier votre dossier. Vérifiez votre connexion Internet."
+            );
+          } else if (error instanceof Error) {
+            setErreurVerification(error.message);
+          } else {
+            setErreurVerification(
+              "Une erreur est survenue pendant la vérification de votre dossier."
+            );
+          }
+        }
+
+      } finally {
+        if (!cancelled) {
+          setCheckingGrossesse(false);
+        }
+      }
+    };
+
+    verifierGrossesse();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [user]);
 
   // =====================================================
   // CLÉS LOCALSTORAGE PROPRES À CHAQUE UTILISATEUR
@@ -359,7 +464,6 @@ const MedicalForm = () => {
       etapeBrouillon.toString()
     );
 
-    // Suppression de la copie archivée
     localStorage.removeItem(formKey);
     localStorage.removeItem(stepKey);
 
@@ -382,11 +486,9 @@ const MedicalForm = () => {
     setFormMasque(false);
     setMessage("");
 
-    // Suppression de l'ancien formulaire actif
     localStorage.removeItem(activeFormKey);
     localStorage.removeItem(activeStepKey);
 
-    // Suppression de l'ancien brouillon archivé
     localStorage.removeItem(formKey);
     localStorage.removeItem(stepKey);
 
@@ -400,7 +502,6 @@ const MedicalForm = () => {
   const viderChampsEtConserverBrouillon = () => {
     if (!user) return;
 
-    // Conservation du formulaire actuel
     localStorage.setItem(
       formKey,
       JSON.stringify(form)
@@ -416,7 +517,6 @@ const MedicalForm = () => {
     setForm(initialForm);
     setStep(1);
 
-    // Suppression du formulaire actif
     localStorage.removeItem(activeFormKey);
     localStorage.removeItem(activeStepKey);
 
@@ -593,13 +693,21 @@ const MedicalForm = () => {
       return;
     }
 
+    if (!cpn1Autorisee || checkingGrossesse) {
+      setMessage(
+        "Vous n'êtes pas autorisée à commencer une nouvelle CPN1."
+      );
+
+      setMessageType("error");
+      return;
+    }
+
     if (formulaireEstVide(form)) {
       setMessage(
         "Veuillez remplir le formulaire avant de l'enregistrer."
       );
 
       setMessageType("error");
-
       return;
     }
 
@@ -611,7 +719,6 @@ const MedicalForm = () => {
       );
 
       setMessageType("error");
-
       return;
     }
 
@@ -623,7 +730,6 @@ const MedicalForm = () => {
 
       const finalData = {
         ...form,
-
         trimeestre: "Premier",
       };
 
@@ -645,7 +751,6 @@ const MedicalForm = () => {
         );
       }
 
-      // Vérification des données retournées par l'API
       const {
         ficheNumero,
         grossesseId,
@@ -653,13 +758,19 @@ const MedicalForm = () => {
 
       if (!grossesseId || !ficheNumero) {
         throw new Error(
-          "La consultation a été enregistrée, mais certaines informations de confirmation sont manquantes."
+          "Les informations de confirmation retournées par le serveur sont incomplètes."
         );
       }
 
+      // Conservation de l'identifiant de la grossesse
+      // pour faciliter la continuité du parcours.
+      localStorage.setItem(
+        `grossesseId_CPN_${user.uid}`,
+        grossesseId
+      );
+
       setSaved(true);
 
-      // Suppression des brouillons
       localStorage.removeItem(activeFormKey);
       localStorage.removeItem(activeStepKey);
 
@@ -667,12 +778,11 @@ const MedicalForm = () => {
       localStorage.removeItem(stepKey);
 
       setMessage(
-        `Votre consultation prénatale du premier trimestre a été enregistrée avec succès ! Numéro de fiche : ${ficheNumero}. Votre grossesse est maintenant enregistrée.`
+        `Votre consultation prénatale du premier trimestre a été enregistrée avec succès ! Numéro de fiche : ${ficheNumero}.`
       );
 
       setMessageType("success");
 
-      // Redirection vers le tableau de bord
       setTimeout(() => {
         router.push("/blog/resultats");
       }, 2500);
@@ -683,7 +793,7 @@ const MedicalForm = () => {
         error
       );
 
-      // Conservation du formulaire comme brouillon
+      // On conserve le formulaire comme brouillon.
       viderChampsEtConserverBrouillon();
 
       if (axios.isAxiosError(error)) {
@@ -713,7 +823,7 @@ const MedicalForm = () => {
         } else if (status === 409) {
           setMessage(
             apiMessage ||
-              "Cette consultation a déjà été enregistrée."
+              "Cette consultation ne peut pas être enregistrée. Vérifiez l'ordre de vos consultations."
           );
 
         } else if (status === 500) {
@@ -762,6 +872,78 @@ const MedicalForm = () => {
     return <p>Redirection en cours...</p>;
   }
 
+  if (checkingGrossesse) {
+    return (
+      <div className={styles["form-container"]}>
+        <p>Vérification de votre dossier de grossesse...</p>
+      </div>
+    );
+  }
+
+  if (erreurVerification) {
+    return (
+      <div className={styles["form-container"]}>
+        <h2>Vérification du dossier impossible</h2>
+
+        <p role="alert">
+          {erreurVerification}
+        </p>
+
+        <button
+          type="button"
+          onClick={() => router.reload()}
+        >
+          Réessayer
+        </button>
+      </div>
+    );
+  }
+
+  if (!cpn1Autorisee) {
+    return (
+      <div className={styles["form-container"]}>
+        <h2>
+          Consultation prénatale CPN1
+        </h2>
+
+        <div
+          role="alert"
+          style={{
+            padding: "16px",
+            borderRadius: "8px",
+            backgroundColor: "#fff3cd",
+            color: "#856404",
+            border: "1px solid #ffeeba",
+            lineHeight: 1.6,
+          }}
+        >
+          <strong>
+            CPN1 non autorisée pour le moment.
+          </strong>
+
+          <p>
+            Vous avez une grossesse en cours.
+            Vous devez terminer les consultations
+            prénatales précédentes avant de commencer
+            une nouvelle grossesse.
+          </p>
+
+          <p>
+            Le système détermine automatiquement
+            la prochaine consultation autorisée.
+          </p>
+
+          <button
+            type="button"
+            onClick={() => router.push("/blog/resultats")}
+          >
+            Retour
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   if (!restored) {
     return <p>Chargement de votre formulaire...</p>;
   }
@@ -776,9 +958,7 @@ const MedicalForm = () => {
         Formulaire de Consultation Prénatale - Premier Trimestre
       </h2>
 
-      {/* =================================================
-          BROUILLON DISPONIBLE
-      ================================================= */}
+      {/* BROUILLON DISPONIBLE */}
 
       {brouillonDisponible && (
         <div className={styles.brouillonContainer}>
@@ -820,9 +1000,7 @@ const MedicalForm = () => {
           </p>
 
           <form>
-            {/* =================================================
-                ÉTAPE 1 : INFORMATIONS PERSONNELLES
-            ================================================= */}
+            {/* ÉTAPE 1 : INFORMATIONS PERSONNELLES */}
 
             {step === 1 && (
               <>
@@ -872,9 +1050,7 @@ const MedicalForm = () => {
               </>
             )}
 
-            {/* =================================================
-                ÉTAPE 2 : LOCALISATION ET PROFESSION
-            ================================================= */}
+            {/* ÉTAPE 2 : LOCALISATION ET PROFESSION */}
 
             {step === 2 && (
               <>
@@ -913,9 +1089,7 @@ const MedicalForm = () => {
               </>
             )}
 
-            {/* =================================================
-                ÉTAPE 3 : CONFIRMATION ET RISQUE DE GROSSESSE
-            ================================================= */}
+            {/* ÉTAPE 3 : CONFIRMATION ET RISQUE DE GROSSESSE */}
 
             {step === 3 && (
               <>
@@ -958,9 +1132,7 @@ const MedicalForm = () => {
               </>
             )}
 
-            {/* =================================================
-                ÉTAPE 4 : ÉCHOGRAPHIE ET MALADIES PRÉEXISTANTES
-            ================================================= */}
+            {/* ÉTAPE 4 : ÉCHOGRAPHIE ET MALADIES */}
 
             {step === 4 && (
               <>
@@ -1002,9 +1174,7 @@ const MedicalForm = () => {
               </>
             )}
 
-            {/* =================================================
-                ÉTAPE 5 : AUTRES MALADIES DÉPISTÉES
-            ================================================= */}
+            {/* ÉTAPE 5 : AUTRES MALADIES DÉPISTÉES */}
 
             {step === 5 && (
               <>
@@ -1028,9 +1198,7 @@ const MedicalForm = () => {
               </>
             )}
 
-            {/* =================================================
-                BOUTONS DE NAVIGATION
-            ================================================= */}
+            {/* BOUTONS DE NAVIGATION */}
 
             <div className={styles["form-buttons"]}>
               {step > 1 && (
@@ -1067,9 +1235,7 @@ const MedicalForm = () => {
         </>
       )}
 
-      {/* =================================================
-          MESSAGE DE SUCCÈS OU D'ERREUR
-      ================================================= */}
+      {/* MESSAGE DE SUCCÈS OU D'ERREUR */}
 
       {message && (
         <div

@@ -26,7 +26,7 @@ export default function Specialiste() {
           <ul className={styles.specialtiesMenu}>
           <li><Link href="/Gynecologue/trimestreCPN1">Premier trimestre</Link></li>
           <li><Link href="/Gynecologue/trimestreCPN2">Deuxième trimestre </Link></li>
-          <li><Link href="/Gynecologue/trimestre3">Troisième trimestre </Link></li>
+          <li><Link href="/Gynecologue/trimestreCPN3">Troisième trimestre </Link></li>
           </ul>
         </nav>
       </header>

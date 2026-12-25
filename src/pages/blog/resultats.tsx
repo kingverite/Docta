@@ -63,6 +63,7 @@ interface Consultation {
   age?: number;
   specialite: string;
   statut?: string;
+  medecinResponsable?: string;
 
   grossesseId?: string;
   trimeestre?: Trimestre;
@@ -105,6 +106,15 @@ interface Reponse {
   medecinEmail?: string;
   dateModification?: string;
   suivi?: Suivi[];
+}
+
+interface ChatMessage {
+  id: string;
+  auteurEmail: string;
+  role: "patient" | "medecin";
+  contenu: string;
+  dateEnvoi: string | null;
+  lu: boolean;
 }
 
 interface Grossesse {
@@ -259,6 +269,13 @@ export default function ConsultationsList() {
   const [paymentLoading, setPaymentLoading] = useState(true);
   const [paymentAuthorization, setPaymentAuthorization] =
     useState<PaymentAuthorization | null>(null);
+
+  // États de la messagerie patient-médecin
+  const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
+  const [chatContenu, setChatContenu] = useState("");
+  const [chatLoading, setChatLoading] = useState(false);
+  const [chatEnvoi, setChatEnvoi] = useState(false);
+  const [chatErreur, setChatErreur] = useState("");
 
   // ===================================================
   // 2. AUTHENTIFICATION FIREBASE
@@ -562,6 +579,136 @@ export default function ConsultationsList() {
 
     }
 
+  };
+
+  // ===================================================
+  // MESSAGERIE PATIENT-MÉDECIN
+  // ===================================================
+
+  // On utilise des valeurs primitives pour éviter de recréer
+  // la fonction à chaque changement sans rapport avec la fiche.
+  const ficheNumeroChat = selectedConsultation?.ficheNumero;
+  const medecinResponsableChat = selectedConsultation?.medecinResponsable;
+
+  const chargerMessagesChat = useCallback(async () => {
+    if (
+      !user ||
+      !ficheNumeroChat ||
+      !medecinResponsableChat ||
+      paymentAuthorization?.authorized !== true
+    ) {
+      return;
+    }
+
+    try {
+      setChatErreur("");
+
+      const token = await getToken();
+      const response = await axios.get<{ messages: ChatMessage[] }>(
+        "/api/apiChatMessages",
+        {
+          params: { ficheNumero: ficheNumeroChat },
+          headers: { Authorization: `Bearer ${token}` },
+        }
+      );
+
+      setChatMessages(
+        Array.isArray(response.data.messages)
+          ? response.data.messages
+          : []
+      );
+    } catch (error: unknown) {
+      if (axios.isAxiosError(error)) {
+        setChatErreur(
+          error.response?.data?.error ||
+          "La conversation n'est pas encore disponible. Réessayez dans quelques instants."
+        );
+      } else {
+        setChatErreur("Impossible de charger la conversation.");
+      }
+    } finally {
+      setChatLoading(false);
+    }
+  }, [
+    user,
+    ficheNumeroChat,
+    medecinResponsableChat,
+    paymentAuthorization?.authorized,
+    getToken,
+  ]);
+
+  useEffect(() => {
+    setChatMessages([]);
+    setChatContenu("");
+    setChatErreur("");
+
+    if (
+      !ficheNumeroChat ||
+      !medecinResponsableChat ||
+      paymentAuthorization?.authorized !== true
+    ) {
+      setChatLoading(false);
+      return;
+    }
+
+    // Indicateur affiché uniquement au chargement initial de cette fiche.
+    setChatLoading(true);
+    void chargerMessagesChat();
+
+    const intervalle = window.setInterval(() => {
+      void chargerMessagesChat();
+    }, 5000);
+
+    return () => window.clearInterval(intervalle);
+  }, [
+    ficheNumeroChat,
+    medecinResponsableChat,
+    paymentAuthorization?.authorized,
+    chargerMessagesChat,
+  ]);
+
+  const envoyerMessageChat = async () => {
+    if (
+      !user ||
+      !selectedConsultation ||
+      !selectedConsultation.medecinResponsable ||
+      !chatContenu.trim() ||
+      chatEnvoi ||
+      paymentAuthorization?.authorized !== true
+    ) {
+      return;
+    }
+
+    try {
+      setChatEnvoi(true);
+      setChatErreur("");
+      const token = await getToken();
+
+      await axios.post(
+        "/api/apiChatEnvoyer",
+        {
+          ficheNumero: selectedConsultation.ficheNumero,
+          contenu: chatContenu.trim(),
+        },
+        {
+          headers: { Authorization: `Bearer ${token}` },
+        }
+      );
+
+      setChatContenu("");
+      await chargerMessagesChat();
+    } catch (error: unknown) {
+      if (axios.isAxiosError(error)) {
+        setChatErreur(
+          error.response?.data?.error ||
+          "Impossible d'envoyer votre message."
+        );
+      } else {
+        setChatErreur("Impossible d'envoyer votre message.");
+      }
+    } finally {
+      setChatEnvoi(false);
+    }
   };
 
   // ===================================================
@@ -1169,19 +1316,6 @@ export default function ConsultationsList() {
               <p style={{ marginTop: 15, lineHeight: 1.8 }}>
                 Pour voir vos fiches médicales et les réponses des médecins, abonnez-vous pour un mois et bénéficiez des services que notre système met à votre disposition.
               </p>
-              <p style={{ marginTop: 15 }}>
-  <a
-    href="/paiements/paiementGeneral"
-    style={{
-      color: "#007bff",
-      textDecoration: "underline",
-      fontWeight: "bold",
-      cursor: "pointer",
-    }}
-  >
-    Cliquez ici pour vous abonner et effectuer votre paiement
-  </a>
-</p>
             </>
           )}
 
@@ -2013,12 +2147,16 @@ export default function ConsultationsList() {
                     <tr key={key}>
 
                       <td>
-                        {fieldLabels[key] || key}
-                      </td>
+    {key === "createdAt"
+        ? "Date d'enregistrement"
+        : fieldLabels[key] || key}
+</td>
 
-                      <td>
-                        {String(value)}
-                      </td>
+<td>
+    {key === "dateEnregistrement" || key === "createdAt"
+        ? formaterDate(String(value))
+        : String(value)}
+</td>
 
                     </tr>
 
@@ -2227,12 +2365,12 @@ export default function ConsultationsList() {
 
               <div style={{ marginTop: 25 }}>
 
-                <h4>Suivi médical</h4>
+                <h4></h4>
 
                 {!selectedReponse.suivi ||
                 selectedReponse.suivi.length === 0 ? (
 
-                  <p>Aucun suivi disponible.</p>
+                  <p></p>
 
                 ) : (
 
@@ -2326,34 +2464,138 @@ export default function ConsultationsList() {
 
           )}
 
-          {/* ESPACE CHAT RÉSERVÉ */}
-
+          {/* MESSAGERIE AVEC LE MÉDECIN RESPONSABLE */}
           <div
             style={{
               marginTop: 30,
               padding: 18,
-              border: "1px dashed #999",
-              borderRadius: 8,
-              backgroundColor: "#f8f9fa",
-              color: "#555",
+              border: "1px solid #d8e3ed",
+              borderRadius: 10,
+              backgroundColor: "#f8fbff",
+              color: "#333",
             }}
           >
-
-            <h4 style={{ color: "#1672b8" }}>
+            <h3 style={{ color: "#1672b8", marginBottom: 8 }}>
               <FaComments style={{ marginRight: 8 }} />
               Communication avec votre médecin
-            </h4>
+            </h3>
 
-            <p style={{ marginTop: 8 }}>
-              Un espace de discussion sera bientôt disponible
-              pour vous permettre de communiquer directement
-              avec votre médecin.
-            </p>
+            {!selectedConsultation.medecinResponsable ? (
+              <p style={{ marginTop: 8 }}>
+                La messagerie sera disponible dès que votre fiche sera attribuée à un médecin.
+              </p>
+            ) : (
+              <>
+                <p style={{ marginBottom: 12, color: "#555" }}>
+                  Vous échangez avec le médecin responsable de cette fiche.
+                </p>
 
-            <small>
-              Fonctionnalité en préparation.
-            </small>
+                <div
+                  style={{
+                    maxHeight: 360,
+                    overflowY: "auto",
+                    padding: 12,
+                    backgroundColor: "white",
+                    border: "1px solid #e2e8f0",
+                    borderRadius: 8,
+                    marginBottom: 12,
+                  }}
+                >
+                  {chatLoading && chatMessages.length === 0 ? (
+                    <p><FaSpinner /> Chargement des messages...</p>
+                  ) : chatMessages.length === 0 ? (
+                    <p style={{ color: "#777", textAlign: "center" }}>
+                      Aucun message pour le moment. Vous pouvez commencer la discussion.
+                    </p>
+                  ) : (
+                    chatMessages.map((msg, index) => {
+                      const estMonMessage =
+                        msg.auteurEmail?.toLowerCase() === user.email?.toLowerCase();
+                      return (
+                        <div
+                          key={msg.id || `${msg.dateEnvoi || "message"}-${index}`}
+                          style={{
+                            display: "flex",
+                            justifyContent: estMonMessage ? "flex-end" : "flex-start",
+                            marginBottom: 10,
+                          }}
+                        >
+                          <div
+                            style={{
+                              maxWidth: "85%",
+                              padding: "10px 13px",
+                              borderRadius: 10,
+                              backgroundColor: estMonMessage ? "#d9efff" : "#edf0f3",
+                              overflowWrap: "anywhere",
+                            }}
+                          >
+                            <div style={{ fontSize: 11, fontWeight: "bold", marginBottom: 5 }}>
+                              {estMonMessage ? "Vous" : "Votre médecin"}
+                            </div>
+                            <div style={{ whiteSpace: "pre-wrap" }}>{msg.contenu}</div>
+                            <div style={{ fontSize: 10, color: "#666", marginTop: 6, textAlign: "right" }}>
+                              {msg.dateEnvoi
+                                ? new Date(msg.dateEnvoi).toLocaleString("fr-FR")
+                                : ""}
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
 
+                {chatErreur && (
+                  <p style={{ color: "#c62828", marginBottom: 10 }}>{chatErreur}</p>
+                )}
+
+                <textarea
+                  value={chatContenu}
+                  onChange={e => setChatContenu(e.target.value)}
+                  onKeyDown={e => {
+                    if (e.key === "Enter" && !e.shiftKey) {
+                      e.preventDefault();
+                      envoyerMessageChat();
+                    }
+                  }}
+                  placeholder="Écrivez votre message..."
+                  rows={3}
+                  maxLength={3000}
+                  style={{
+                    width: "100%",
+                    padding: 12,
+                    border: "1px solid #ccc",
+                    borderRadius: 7,
+                    resize: "vertical",
+                    color: "#222",
+                    backgroundColor: "white",
+                    boxSizing: "border-box",
+                  }}
+                />
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, marginTop: 8 }}>
+                  <small style={{ color: "#777" }}>Entrée pour envoyer · Maj + Entrée pour aller à la ligne</small>
+                  <button
+                    type="button"
+                    onClick={envoyerMessageChat}
+                    disabled={!chatContenu.trim() || chatEnvoi}
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: 8,
+                      padding: "10px 16px",
+                      border: "none",
+                      borderRadius: 6,
+                      backgroundColor: !chatContenu.trim() || chatEnvoi ? "#9bbbd2" : "#1672b8",
+                      color: "white",
+                      cursor: !chatContenu.trim() || chatEnvoi ? "not-allowed" : "pointer",
+                    }}
+                  >
+                    {chatEnvoi ? <FaSpinner /> : <FaComments />}
+                    {chatEnvoi ? "Envoi..." : "Envoyer"}
+                  </button>
+                </div>
+              </>
+            )}
           </div>
 
         </div>

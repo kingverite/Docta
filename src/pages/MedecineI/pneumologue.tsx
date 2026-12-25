@@ -651,7 +651,7 @@ const MedicalForm = () => {
 
         // Redirection vers resultat2.tsx
         setTimeout(() => {
-          router.push("/blog/resultat2");
+          router.push("/blog/resultats");
         }, 3000);
 
       } else {

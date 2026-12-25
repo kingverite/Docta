@@ -7,6 +7,7 @@ import { db, auth } from "@/lib/firebaseAdmin";
 
 const SPECIALITES: Record<string, string> = {
   "Urgence": "URG",
+  "general": "GENER",
   "Pediatrie generale": "PEDGN",
   "Neonatologie": "NEO",
   "Cardiopediatre": "CARDPED",

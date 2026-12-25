@@ -5,7 +5,7 @@ import type {
 
 import { db } from "@/lib/firebaseAdmin";
 import { getAuth } from "firebase-admin/auth";
-import { randomUUID } from "crypto";
+import { randomUUID, createHash } from "crypto";
 
 // =====================================================
 // TYPES
@@ -16,7 +16,6 @@ type Trimestre = "Premier" | "Deuxième" | "Troisième";
 interface FormDataCPN {
   trimeestre: Trimestre;
   grossesseId?: string;
-
   [key: string]: unknown;
 }
 
@@ -257,7 +256,8 @@ export default async function handler(
 
     const token = authorization.substring(7);
 
-    const decodedToken = await getAuth().verifyIdToken(token);
+    const decodedToken =
+      await getAuth().verifyIdToken(token);
 
     const email = decodedToken.email
       ?.trim()
@@ -278,7 +278,8 @@ export default async function handler(
       .collection("utilisateurs")
       .doc(email);
 
-    const utilisateurSnap = await utilisateurRef.get();
+    const utilisateurSnap =
+      await utilisateurRef.get();
 
     if (!utilisateurSnap.exists) {
       return res.status(403).json({
@@ -370,7 +371,7 @@ export default async function handler(
     ) {
       return res.status(400).json({
         success: false,
-        message: "Identifiant de grossesse manquant.",
+        message: "Identifiant de grossesse manquant. Veuillez vérifier votre dossier prénatal.",
       });
     }
 
@@ -390,11 +391,19 @@ export default async function handler(
 
     const consultationRef = consultationsRef.doc();
 
-    // Document de contrôle permettant de sérialiser
-    // les enregistrements d'une même grossesse.
     const grossesseControlRef = db
       .collection("controleGrossessesCPN")
       .doc(grossesseId);
+
+    // Verrou propre à chaque patiente.
+    // Il empêche la création simultanée de plusieurs CPN1.
+    const patientLockId = createHash("sha256")
+      .update(email)
+      .digest("hex");
+
+    const patientLockRef = db
+      .collection("controlePatientsCPN")
+      .doc(patientLockId);
 
     // =================================================
     // 6. NETTOYAGE DES DONNÉES CLIENT
@@ -418,22 +427,98 @@ export default async function handler(
 
     const result = await db.runTransaction(async (transaction) => {
 
-      // -----------------------------------------------
-      // Lecture du document de contrôle
-      // -----------------------------------------------
+      // ===============================================
+      // LECTURE DU DOCUMENT DE CONTRÔLE
+      // ===============================================
 
       const controlSnap = await transaction.get(
         grossesseControlRef
       );
 
-      let consultations: Array<{
-        trimeestre?: string;
-      }> = [];
+      // ===============================================
+      // VÉRIFICATION CPN1
+      // ===============================================
 
-      if (trimeestre !== "Premier") {
+      if (trimeestre === "Premier") {
 
         // ---------------------------------------------
-        // Vérification de propriété de la grossesse
+        // Lecture du verrou de la patiente
+        // ---------------------------------------------
+
+        await transaction.get(patientLockRef);
+
+        // ---------------------------------------------
+        // Recherche de toutes les grossesses
+        // de cette patiente
+        // ---------------------------------------------
+
+        const anciennesGrossessesQuery = db
+          .collection("controleGrossessesCPN")
+          .where("email", "==", email);
+
+        const anciennesGrossessesSnap =
+          await transaction.get(anciennesGrossessesQuery);
+
+        // ---------------------------------------------
+        // Vérification des grossesses incomplètes
+        // ---------------------------------------------
+
+        const grossesseIncomplete =
+          anciennesGrossessesSnap.docs.find((doc) => {
+
+            const data = doc.data();
+
+            return !(
+              data.cpn1Enregistre === true &&
+              data.cpn2Enregistre === true &&
+              data.cpn3Enregistre === true
+            );
+          });
+
+        if (grossesseIncomplete) {
+          throw new CPNError(
+            "GROSSESSE_PRECEDENTE_INCOMPLETE",
+            "Vous avez déjà une grossesse en cours. Veuillez terminer les consultations CPN1, CPN2 et CPN3 de cette grossesse avant de commencer une nouvelle grossesse."
+          );
+        }
+
+        // ---------------------------------------------
+        // Protection contre un identifiant déjà existant
+        // ---------------------------------------------
+
+        if (controlSnap.exists) {
+          throw new CPNError(
+            "GROSSESSE_DEJA_EXISTANTE",
+            "Cette grossesse possède déjà un document de contrôle."
+          );
+        }
+
+      } else {
+
+        // =============================================
+        // VÉRIFICATION CPN2 ET CPN3
+        // =============================================
+
+        // Le document de contrôle doit exister.
+        if (!controlSnap.exists) {
+          throw new CPNError(
+            "GROSSESSE_INTROUVABLE",
+            "Cette grossesse est introuvable ou ne vous appartient pas."
+          );
+        }
+
+        // Vérification du propriétaire.
+        if (
+          controlSnap.data()?.email !== email
+        ) {
+          throw new CPNError(
+            "GROSSESSE_NON_AUTORISEE",
+            "Cette grossesse ne vous appartient pas."
+          );
+        }
+
+        // ---------------------------------------------
+        // Recherche des consultations de cette grossesse
         // ---------------------------------------------
 
         const grossesseQuery = consultationsRef
@@ -452,7 +537,7 @@ export default async function handler(
           );
         }
 
-        consultations = grossesseSnap.docs.map(doc => {
+        const consultations = grossesseSnap.docs.map(doc => {
           const data = doc.data();
 
           return {
@@ -461,22 +546,14 @@ export default async function handler(
         });
 
         // ---------------------------------------------
-        // Vérification du verrou et des doublons
+        // Vérification des doublons
         // ---------------------------------------------
 
-        if (
-          controlSnap.exists &&
-          controlSnap.data()?.email !== email
-        ) {
-          throw new CPNError(
-            "GROSSESSE_NON_AUTORISEE",
-            "Cette grossesse ne vous appartient pas."
+        const trimestreDejaEnregistre =
+          consultations.some(
+            consultation =>
+              consultation.trimeestre === trimeestre
           );
-        }
-
-        const trimestreDejaEnregistre = consultations.some(
-          consultation => consultation.trimeestre === trimeestre
-        );
 
         if (trimestreDejaEnregistre) {
           throw new CPNError(
@@ -489,27 +566,22 @@ export default async function handler(
         // Ordre obligatoire des trimestres
         // ---------------------------------------------
 
-        if (trimeestre === "Deuxième") {
+        const cpn1Existe = consultations.some(
+          c => c.trimeestre === "Premier"
+        );
 
-          if (
-            !consultations.some(c => c.trimeestre === "Premier")
-          ) {
-            throw new CPNError(
-              "CPN1_MANQUANT",
-              "Le CPN1 doit être enregistré avant le CPN2."
-            );
-          }
+        const cpn2Existe = consultations.some(
+          c => c.trimeestre === "Deuxième"
+        );
+
+        if (trimeestre === "Deuxième" && !cpn1Existe) {
+          throw new CPNError(
+            "CPN1_MANQUANT",
+            "Le CPN1 doit être enregistré avant le CPN2."
+          );
         }
 
         if (trimeestre === "Troisième") {
-
-          const cpn1Existe = consultations.some(
-            c => c.trimeestre === "Premier"
-          );
-
-          const cpn2Existe = consultations.some(
-            c => c.trimeestre === "Deuxième"
-          );
 
           if (!cpn1Existe) {
             throw new CPNError(
@@ -525,25 +597,11 @@ export default async function handler(
             );
           }
         }
-
-      } else {
-
-        // ---------------------------------------------
-        // Une nouvelle grossesse reçoit un nouveau
-        // document de contrôle.
-        // ---------------------------------------------
-
-        if (controlSnap.exists) {
-          throw new CPNError(
-            "GROSSESSE_DEJA_EXISTANTE",
-            "Cette grossesse possède déjà un document de contrôle."
-          );
-        }
       }
 
-      // -----------------------------------------------
-      // Lecture du compteur
-      // -----------------------------------------------
+      // ===============================================
+      // LECTURE DU COMPTEUR
+      // ===============================================
 
       const compteurSnap = await transaction.get(
         compteurRef
@@ -556,9 +614,9 @@ export default async function handler(
       const ficheNumero =
         `CPN-${dateCode}-${String(sequence).padStart(6, "0")}`;
 
-      // -----------------------------------------------
-      // Construction du document
-      // -----------------------------------------------
+      // ===============================================
+      // CONSTRUCTION DES DONNÉES
+      // ===============================================
 
       const now = new Date().toISOString();
 
@@ -589,21 +647,36 @@ export default async function handler(
         createdAt: now,
       };
 
-      // -----------------------------------------------
-      // Enregistrement du compteur
-      // -----------------------------------------------
+      // ===============================================
+      // ÉCRITURES FIRESTORE
+      // Toutes les lectures sont terminées.
+      // ===============================================
+
+      // ---------------------------------------------
+      // Mise à jour du compteur
+      // ---------------------------------------------
 
       transaction.set(compteurRef, {
         sequence,
         updatedAt: now,
       });
 
-      // -----------------------------------------------
-      // Création / mise à jour du document de contrôle
-      // -----------------------------------------------
+      // ---------------------------------------------
+      // CPN1 : mise à jour du verrou patient
+      // ---------------------------------------------
 
       if (trimeestre === "Premier") {
 
+        transaction.set(
+          patientLockRef,
+          {
+            email,
+            updatedAt: now,
+          },
+          { merge: true }
+        );
+
+        // Création du contrôle de grossesse.
         transaction.set(grossesseControlRef, {
           grossesseId,
           email,
@@ -616,7 +689,10 @@ export default async function handler(
 
       } else {
 
-        // Correction du typage Firestore
+        // -------------------------------------------
+        // Mise à jour du contrôle CPN2 ou CPN3
+        // -------------------------------------------
+
         const updateData: {
           updatedAt: string;
           cpn2Enregistre?: boolean;
@@ -639,9 +715,9 @@ export default async function handler(
         );
       }
 
-      // -----------------------------------------------
-      // Enregistrement de la consultation indépendante
-      // -----------------------------------------------
+      // ---------------------------------------------
+      // Enregistrement de la consultation
+      // ---------------------------------------------
 
       transaction.set(consultationRef, finalData);
 
@@ -676,12 +752,17 @@ export default async function handler(
 
     console.error("Erreur API CPN :", error);
 
+    // ===============================================
+    // ERREURS MÉTIER
+    // ===============================================
+
     if (error instanceof CPNError) {
 
       const statusCodes: Record<string, number> = {
         GROSSESSE_INTROUVABLE: 404,
         GROSSESSE_NON_AUTORISEE: 403,
         GROSSESSE_DEJA_EXISTANTE: 409,
+        GROSSESSE_PRECEDENTE_INCOMPLETE: 409,
         TRIMESTRE_DEJA_ENREGISTRE: 409,
         CPN1_MANQUANT: 400,
         CPN2_MANQUANT: 400,
@@ -692,8 +773,13 @@ export default async function handler(
       ).json({
         success: false,
         message: error.message,
+        code: error.code,
       });
     }
+
+    // ===============================================
+    // ERREUR SERVEUR
+    // ===============================================
 
     return res.status(500).json({
       success: false,

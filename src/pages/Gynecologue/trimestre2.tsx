@@ -124,13 +124,13 @@ const MedicalForm = () => {
           <>
           
          <div className={styles["form-group"]}>
-              <label>Avez-vous des signes suivantes : nausée, vomissent, douleur au niveau de la tété, palpitation au autre à préciser ?</label>
+              <label>Avez-vous des signes suivantes : nausée, vomissent, douleur au niveau de la tête, palpitation au autre à préciser ?</label>
               <label><input type="radio" name="nause" value="Oui" onChange={handleChange} required /> Oui</label>
               <label><input type="radio" name="nause" value="Non" onChange={handleChange} required /> Non</label>
             </div>
 
             <div className={styles["form-group"]}>
-              <label>Si oui faite une description  et prcisez autre symptome non cité ci-haut s'il y en a:</label>
+              <label>Si oui faite une description  et précisez autre symptome non cité ci-haut s'il y en a:</label>
               <textarea name="parlerNause" value={form.parlerNause}  onChange={handleChange} required />
             </div>
 

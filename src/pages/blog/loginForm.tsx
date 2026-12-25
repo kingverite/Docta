@@ -8,7 +8,7 @@ const LoginForm: React.FC = () => {
   const [message, setMessage] = useState("");
   const [loading, setLoading] = useState(false);
 
-  const handleLogin = async (e: React.FormEvent) => {
+  const handleLogin = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
 
     const normalizedEmail = email.trim().toLowerCase();
@@ -21,6 +21,44 @@ const LoginForm: React.FC = () => {
     try {
       setLoading(true);
       setMessage("");
+
+      // =====================================
+      // 1. VÉRIFIER SI LE COMPTE EXISTE
+      // =====================================
+
+      const verificationResponse = await fetch(
+        "/api/verifierComptePatient",
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            email: normalizedEmail,
+          }),
+        }
+      );
+
+      const verificationResult = await verificationResponse.json();
+
+      if (!verificationResponse.ok) {
+        throw new Error(
+          verificationResult.message ||
+          "Impossible de vérifier votre compte."
+        );
+      }
+
+      // Aucun compte trouvé dans Firestore
+      if (!verificationResult.exists) {
+        setMessage(
+          "Aucun compte enregistré sous cette adresse mail. Veuillez créer un compte avant de continuer."
+        );
+        return;
+      }
+
+      // =====================================
+      // 2. ENVOI DU LIEN DE CONNEXION
+      // =====================================
 
       const auth = getClientAuth();
 
@@ -51,14 +89,32 @@ const LoginForm: React.FC = () => {
       setMessage(
         "Un lien de connexion a été envoyé à votre adresse e-mail."
       );
-    } catch (error: any) {
-      console.error("Erreur lors de l'envoi du lien :", error);
 
-      setMessage(
-        error.code === "auth/invalid-email"
-          ? "L'adresse e-mail saisie n'est pas valide."
-          : "Impossible d'envoyer le lien. Veuillez réessayer."
+    } catch (error: unknown) {
+      console.error(
+        "Erreur lors de la connexion :",
+        error
       );
+
+      if (error instanceof Error && error.message) {
+        setMessage(error.message);
+      } else {
+        setMessage(
+          "Impossible d'envoyer le lien. Veuillez réessayer."
+        );
+      }
+
+      if (
+        typeof error === "object" &&
+        error !== null &&
+        "code" in error &&
+        error.code === "auth/invalid-email"
+      ) {
+        setMessage(
+          "L'adresse e-mail saisie n'est pas valide."
+        );
+      }
+
     } finally {
       setLoading(false);
     }
@@ -88,7 +144,7 @@ const LoginForm: React.FC = () => {
             className={styles.button}
             disabled={loading}
           >
-            {loading ? "Envoi en cours..." : "Envoyer le lien"}
+            {loading ? "Vérification en cours..." : "Envoyer le lien"}
           </button>
         </form>
 

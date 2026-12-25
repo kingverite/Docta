@@ -130,25 +130,25 @@ const MedicalForm = () => {
         {step === 2 && (
           <>
            <div className={styles["form-group"]}>
-              <label>preciser le nombre de grossesses que vous aviez déja portés :</label>
+              <label>préciser le nombre de grossesses que vous aviez déja portées :</label>
               <input type="number" name="nbrGrosses" value={form.nbrGrosses} onChange={handleChange} required />
             </div>
         <div className={styles["form-group"]}>
-              <label>preciser le nombre d’accouchements:</label>
+              <label>préciser le nombre d’accouchements:</label>
               <input type="number" name="nbrAccouchement" value={form.nbrAccouchement} onChange={handleChange} required />
             </div>
             <div className={styles["form-group"]}>
-              <label>preciser le nombre d’avortements:</label>
+              <label>préciser le nombre d’avortements:</label>
               <input type="number" name="nbrAvortement" value={form.nbrAvortement} onChange={handleChange} required />
             </div>
 
              <div className={styles["form-group"]}>
-              <label>preciser le nombre d’enfants vivants:</label>
+              <label>préciser le nombre d’enfants vivants:</label>
               <input type="number" name="nbrEnfantVivant" value={form.nbrEnfantVivant} onChange={handleChange} required />
             </div>
             
              <div className={styles["form-group"]}>
-              <label>preciser le nombre d’enfants Décedés:</label>
+              <label>préciser le nombre d’enfants Décedés:</label>
               <input type="number" name="nbrEnfantDecede" value={form.nbrEnfantDecede} onChange={handleChange} required />
             </div>
           </>

@@ -140,7 +140,10 @@ export default async function handler(
       });
     }
 
-    const paiements: (Payment & { id: string; date: Date })[] = [];
+    const paiements: (Payment & {
+      id: string;
+      date: Date;
+    })[] = [];
 
     snapshot.docs.forEach((document) => {
       const data = document.data() as Payment;
@@ -173,61 +176,71 @@ export default async function handler(
     }
 
     // =====================================
-    // 5. RECHERCHER LE PAIEMENT RÉUSSI
-    // LE PLUS RÉCENT
+    // 5. RECHERCHER TOUS LES PAIEMENTS RÉUSSIS
+    // QUI ATTEIGNENT LE SEUIL REQUIS
     // =====================================
 
-    const paiementsReussis = paiements.filter(
-      (paiement) =>
-        paiement.statusLabel === "Paiement réussi"
-    );
-
-    const dernierPaiementReussi = paiementsReussis[0];
-
-    if (dernierPaiementReussi) {
-      const devise = String(
-        dernierPaiementReussi.Currency || ""
-      ).trim().toUpperCase();
-
-      const montant = Number(dernierPaiementReussi.amount);
-
-      const montantValide =
-        (devise === "CDF" && montant >= 12000) ||
-        (devise === "USD" && montant >= 5);
-
-      if (montantValide) {
-        // =====================================
-        // 6. VÉRIFICATION DE L'EXPIRATION
-        // =====================================
-
-        const dateExpiration = ajouterUnMois(
-          dernierPaiementReussi.date
-        );
-
-        const maintenant = new Date();
-
-        if (maintenant < dateExpiration) {
-          return res.status(200).json({
-            authorized: true,
-            status: "AUTHORIZED",
-            message: "Votre abonnement est actif.",
-            expirationDate: dateExpiration.toISOString(),
-          });
+    const paiementsValides = paiements.filter(
+      (paiement) => {
+        if (paiement.statusLabel !== "Paiement réussi") {
+          return false;
         }
 
+        const devise = String(
+          paiement.Currency || ""
+        ).trim().toUpperCase();
+
+        const montant = Number(paiement.amount);
+
+        if (!Number.isFinite(montant)) {
+          return false;
+        }
+
+        return (
+          (devise === "CDF" && montant >= 15000) ||
+          (devise === "USD" && montant >= 6)
+        );
+      }
+    );
+
+    // =====================================
+    // 6. VÉRIFIER LA VALIDITÉ D'UN PAIEMENT
+    // =====================================
+
+    if (paiementsValides.length > 0) {
+      // Le paiement admissible le plus récent
+      const paiementValide = paiementsValides[0];
+
+      const dateExpiration = ajouterUnMois(
+        paiementValide.date
+      );
+
+      const maintenant = new Date();
+
+      if (maintenant < dateExpiration) {
         return res.status(200).json({
-          authorized: false,
-          status: "EXPIRED",
-          message:
-            "Veuillez recharger votre compte, vous avez déjà dépassé le délai d'un mois.",
+          authorized: true,
+          status: "AUTHORIZED",
+          message: "Votre abonnement est actif.",
+          transactionId: paiementValide.transactionId || "",
           expirationDate: dateExpiration.toISOString(),
         });
       }
+
+      // Le dernier paiement admissible a expiré.
+      return res.status(200).json({
+        authorized: false,
+        status: "EXPIRED",
+        message:
+          "Veuillez recharger votre compte, vous avez déjà dépassé le délai d'un mois.",
+        transactionId: paiementValide.transactionId || "",
+        expirationDate: dateExpiration.toISOString(),
+      });
     }
 
     // =====================================
-    // 7. EXAMINER LE DERNIER PAIEMENT
-    // SI AUCUN ABONNEMENT VALIDE N'EXISTE
+    // 7. AUCUN PAIEMENT N'ATTEINT LE SEUIL
+    // EXAMINER LE DERNIER PAIEMENT
     // =====================================
 
     const dernierPaiement = paiements[0];
@@ -243,13 +256,14 @@ export default async function handler(
     }
 
     // =====================================
-    // 8. PAIEMENT ÉCHOUÉ
+    // 8. AUCUN PAIEMENT SUFFISANT
     // =====================================
 
     return res.status(200).json({
       authorized: false,
       status: "FAILED",
-      message: "Votre paiement a échoué. Veuillez essayer à nouveau.",
+      message:
+        "Aucun de vos paiements ne satisfait le montant minimum requis. Il faut au moins 15 000 CDF ou 6 USD pour bénéficier d'un mois d'accès.",
       transactionId: dernierPaiement.transactionId || "",
     });
 

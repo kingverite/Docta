@@ -77,6 +77,19 @@ interface MedicalFormData {
   examens: string;
 }
 
+interface GrossesseResponse {
+  success: boolean;
+  message?: string;
+  grossesseEnCours: {
+    grossesseId: string;
+    cpn1Enregistre: boolean;
+    cpn2Enregistre: boolean;
+    cpn3Enregistre: boolean;
+  } | null;
+  prochainTrimestre: string;
+  nouvelleGrossesseAutorisee: boolean;
+}
+
 interface CPNResponse {
   success: boolean;
   message: string;
@@ -165,19 +178,20 @@ const MedicalForm = () => {
   const router = useRouter();
 
   // =====================================================
-  // IDENTIFIANT DE LA GROSSESSE
-  // =====================================================
-
-  const grossesseId =
-    typeof router.query.grossesseId === "string"
-      ? router.query.grossesseId
-      : "";
-
-  // =====================================================
   // ÉTATS
   // =====================================================
 
   const [user, setUser] = useState<User | null>(null);
+
+  const [grossesseId, setGrossesseId] = useState("");
+
+  const [checkingGrossesse, setCheckingGrossesse] =
+    useState(true);
+
+  const [grossesseAutorisee, setGrossesseAutorisee] =
+    useState(false);
+
+  const [motifBlocage, setMotifBlocage] = useState("");
 
   const [form, setForm] =
     useState<MedicalFormData>(initialForm);
@@ -221,7 +235,6 @@ const MedicalForm = () => {
         if (!currentUser) {
           setUser(null);
           setLoadingPage(false);
-
           router.replace("/blog/loginForm");
           return;
         }
@@ -235,16 +248,127 @@ const MedicalForm = () => {
   }, [router]);
 
   // =====================================================
-  // VÉRIFICATION DE LA GROSSESSE
+  // VÉRIFICATION AUTOMATIQUE DE LA GROSSESSE
   // =====================================================
 
   useEffect(() => {
-    if (!router.isReady) return;
+    if (!user) return;
 
-    if (!grossesseId) {
-      router.replace("/blog/resultats");
-    }
-  }, [router.isReady, grossesseId, router]);
+    let cancelled = false;
+
+    const verifierGrossesse = async () => {
+      setCheckingGrossesse(true);
+      setGrossesseAutorisee(false);
+      setGrossesseId("");
+      setMotifBlocage("");
+      setRestored(false);
+
+      try {
+        const token = await user.getIdToken();
+
+        const response = await axios.get< GrossesseResponse >(
+          "/api/apiGrossessesCPN",
+          {
+            headers: {
+              Authorization: `Bearer ${token}`,
+            },
+          }
+        );
+
+        if (cancelled) return;
+
+        const data = response.data;
+
+        if (!data.success) {
+          setMotifBlocage(
+            data.message ||
+              "Impossible de vérifier votre dossier de grossesse."
+          );
+          return;
+        }
+
+        const grossesse = data.grossesseEnCours;
+
+        // Aucune grossesse enregistrée
+        if (!grossesse) {
+          setMotifBlocage(
+            "Aucune grossesse en cours n'a été trouvée. Vous devez d'abord commencer une nouvelle grossesse par la CPN1."
+          );
+          return;
+        }
+
+        // La CPN1 doit être enregistrée
+        if (data.prochainTrimestre === "Premier") {
+          setMotifBlocage(
+            "La CPN1 doit d'abord être enregistrée avant de passer à la CPN2."
+          );
+          return;
+        }
+
+        // La CPN2 doit être enregistrée
+        if (data.prochainTrimestre === "Deuxième") {
+          setMotifBlocage(
+            "La CPN2 doit d'abord être enregistrée avant de passer à la CPN3."
+          );
+          return;
+        }
+
+        // La CPN3 est déjà enregistrée
+        if (
+          data.prochainTrimestre !== "Troisième" ||
+          grossesse.cpn1Enregistre !== true ||
+          grossesse.cpn2Enregistre !== true ||
+          grossesse.cpn3Enregistre === true
+        ) {
+          setMotifBlocage(
+            "La CPN3 n'est pas autorisée pour ce dossier. Vérifiez l'état de votre grossesse ou contactez le service médical."
+          );
+          return;
+        }
+
+        if (!grossesse.grossesseId) {
+          setMotifBlocage(
+            "L'identifiant de votre grossesse est introuvable. Veuillez contacter le service médical."
+          );
+          return;
+        }
+
+        // CPN3 autorisée
+        setGrossesseId(grossesse.grossesseId);
+        setGrossesseAutorisee(true);
+        setMotifBlocage("");
+
+      } catch (error) {
+        console.error(
+          "Erreur de vérification de la grossesse CPN3 :",
+          error
+        );
+
+        if (cancelled) return;
+
+        if (axios.isAxiosError(error)) {
+          setMotifBlocage(
+            error.response?.data?.message ||
+              "Impossible de vérifier votre grossesse. Vérifiez votre connexion et réessayez."
+          );
+        } else {
+          setMotifBlocage(
+            "Une erreur est survenue lors de la vérification de votre grossesse."
+          );
+        }
+      } finally {
+        if (!cancelled) {
+          setCheckingGrossesse(false);
+        }
+      }
+    };
+
+    verifierGrossesse();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [user]);
 
   // =====================================================
   // CLÉS LOCALSTORAGE
@@ -279,8 +403,9 @@ const MedicalForm = () => {
   useEffect(() => {
     if (
       !user ||
-      !router.isReady ||
-      !grossesseId
+      !grossesseAutorisee ||
+      !grossesseId ||
+      checkingGrossesse
     ) {
       return;
     }
@@ -356,8 +481,9 @@ const MedicalForm = () => {
     }
   }, [
     user,
-    router.isReady,
+    grossesseAutorisee,
     grossesseId,
+    checkingGrossesse,
     formKey,
     stepKey,
     activeFormKey,
@@ -371,6 +497,7 @@ const MedicalForm = () => {
   useEffect(() => {
     if (
       !user ||
+      !grossesseAutorisee ||
       !restored ||
       !pretPourSauvegarde ||
       saved ||
@@ -394,6 +521,7 @@ const MedicalForm = () => {
     form,
     step,
     user,
+    grossesseAutorisee,
     restored,
     pretPourSauvegarde,
     saved,
@@ -478,34 +606,6 @@ const MedicalForm = () => {
   };
 
   // =====================================================
-  // CONSERVER LE BROUILLON ET VIDER LE FORMULAIRE
-  // =====================================================
-
-  const viderChampsEtConserverBrouillon = () => {
-    if (!user) return;
-
-    localStorage.setItem(
-      formKey,
-      JSON.stringify(form)
-    );
-
-    localStorage.setItem(
-      stepKey,
-      step.toString()
-    );
-
-    setPretPourSauvegarde(false);
-
-    setForm(initialForm);
-    setStep(1);
-
-    localStorage.removeItem(activeFormKey);
-    localStorage.removeItem(activeStepKey);
-
-    setFormMasque(true);
-  };
-
-  // =====================================================
   // GESTION DES CHANGEMENTS
   // =====================================================
 
@@ -525,7 +625,7 @@ const MedicalForm = () => {
   };
 
   // =====================================================
-  // VALIDATION DES ÉTAPES — CORRIGÉE
+  // VALIDATION DES ÉTAPES
   // =====================================================
 
   const validateStep = (): boolean => {
@@ -563,7 +663,6 @@ const MedicalForm = () => {
 
     const fields = requiredFields[step] || [];
 
-    // Vérification des champs obligatoires
     const missingFields = fields.filter(
       (field) => !String(form[field] ?? "").trim()
     );
@@ -578,7 +677,6 @@ const MedicalForm = () => {
       return false;
     }
 
-    // Vérification uniquement des véritables champs numériques
     const numericFields: (
       keyof MedicalFormData
     )[] = [
@@ -590,10 +688,7 @@ const MedicalForm = () => {
     for (const field of numericFields) {
       if (fields.includes(field)) {
         const valeurSaisie = String(form[field]).trim();
-
-        // Accepter les nombres décimaux avec virgule ou point
         const valeurNormalisee = valeurSaisie.replace(",", ".");
-
         const value = Number(valeurNormalisee);
 
         if (
@@ -656,7 +751,6 @@ const MedicalForm = () => {
             checked={form[name] === option}
             onChange={handleChange}
           />
-
           {" "}
           {option}
         </label>
@@ -678,9 +772,9 @@ const MedicalForm = () => {
       return;
     }
 
-    if (!grossesseId) {
+    if (!grossesseAutorisee || !grossesseId) {
       setMessage(
-        "Impossible d'identifier cette grossesse. Retournez à votre tableau de bord et sélectionnez la grossesse concernée."
+        "Votre dossier ne permet pas actuellement d'enregistrer la CPN3."
       );
 
       setMessageType("error");
@@ -721,9 +815,7 @@ const MedicalForm = () => {
 
       const finalData = {
         ...form,
-
         trimeestre: "Troisième",
-
         grossesseId,
       };
 
@@ -749,13 +841,12 @@ const MedicalForm = () => {
         response.data.grossesseId !== grossesseId
       ) {
         throw new Error(
-          "L'identifiant de grossesse retourné par le serveur ne correspond pas à la grossesse sélectionnée."
+          "L'identifiant de grossesse retourné par le serveur ne correspond pas."
         );
       }
 
       setSaved(true);
 
-      // Suppression des brouillons
       localStorage.removeItem(activeFormKey);
       localStorage.removeItem(activeStepKey);
 
@@ -770,18 +861,16 @@ const MedicalForm = () => {
 
       setMessageType("success");
 
-      // Redirection vers le tableau de bord
-      setTimeout(() => {
-        router.push("/blog/resultats");
-      }, 2500);
+      router.push("/blog/resultats");
 
     } catch (error: unknown) {
       console.error(
-        "Erreur de sauvegarde :",
+        "Erreur de sauvegarde CPN3 :",
         error
       );
 
-      viderChampsEtConserverBrouillon();
+      // On conserve le formulaire dans son état actuel.
+      // Les données restent sauvegardées automatiquement.
 
       if (axios.isAxiosError(error)) {
         const status = error.response?.status;
@@ -790,56 +879,47 @@ const MedicalForm = () => {
           error.response?.data?.message ||
           error.response?.data?.error;
 
-        if (status === 403) {
+        if (status === 401) {
+          setMessage(
+            "Votre session a expiré. Veuillez vous reconnecter."
+          );
+        } else if (status === 403) {
           setMessage(
             apiMessage ||
               "Vous n'êtes pas autorisé à effectuer cette consultation."
           );
-
-        } else if (status === 401) {
-          setMessage(
-            "Votre session a expiré. Veuillez vous reconnecter."
-          );
-
         } else if (status === 400) {
           setMessage(
             apiMessage ||
               "Certaines informations fournies sont invalides."
           );
-
         } else if (status === 404) {
           setMessage(
             apiMessage ||
               "Cette grossesse est introuvable ou ne vous appartient pas."
           );
-
         } else if (status === 409) {
           setMessage(
             apiMessage ||
-              "Le troisième trimestre a déjà été enregistré pour cette grossesse."
+              "La CPN3 a déjà été enregistrée pour cette grossesse."
           );
-
         } else if (status === 500) {
           setMessage(
             apiMessage ||
-              "Une erreur est survenue sur le serveur. Réessayez plus tard."
+              "Une erreur est survenue sur le serveur."
           );
-
         } else if (!error.response) {
           setMessage(
             "Impossible de contacter le serveur. Vérifiez votre connexion Internet."
           );
-
         } else {
           setMessage(
             apiMessage ||
               "Une erreur inattendue est survenue."
           );
         }
-
       } else if (error instanceof Error) {
         setMessage(error.message);
-
       } else {
         setMessage(
           "Une erreur inattendue est survenue pendant l'enregistrement."
@@ -854,27 +934,71 @@ const MedicalForm = () => {
   };
 
   // =====================================================
-  // AFFICHAGE DES ÉTATS DE CHARGEMENT
+  // CHARGEMENT
   // =====================================================
 
-  if (
-    loadingPage ||
-    !router.isReady ||
-    !restored
-  ) {
-    return <p>Chargement de votre formulaire...</p>;
+  if (loadingPage || checkingGrossesse) {
+    return (
+      <div className={styles["form-container"]}>
+        <p>
+          Vérification de votre dossier de grossesse...
+        </p>
+      </div>
+    );
   }
 
   if (!user) {
     return <p>Redirection en cours...</p>;
   }
 
-  if (!grossesseId) {
+  // =====================================================
+  // CPN3 NON AUTORISÉE
+  // =====================================================
+
+  if (!grossesseAutorisee) {
     return (
-      <p>
-        Identifiant de grossesse manquant. Redirection vers
-        votre tableau de bord...
-      </p>
+      <div className={styles["form-container"]}>
+        <h2>
+          Consultation prénatale CPN3
+        </h2>
+
+        <div
+          style={{
+            backgroundColor: "#fff3cd",
+            color: "#856404",
+            padding: "20px",
+            borderRadius: "8px",
+            border: "1px solid #ffeeba",
+            lineHeight: 1.7,
+          }}
+        >
+          <strong>
+            CPN3 non autorisée pour le moment.
+          </strong>
+
+          <p>{motifBlocage}</p>
+
+          <button
+            type="button"
+            onClick={() => {
+              window.location.href =
+                "/Gynecologue/consultationPN";
+            }}
+          >
+            Retour
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  if (!restored) {
+    return (
+      <div className={styles["form-container"]}>
+        <p>
+          Chargement de votre formulaire...
+        </p>
+      </div>
     );
   }
 
@@ -991,6 +1115,7 @@ const MedicalForm = () => {
                     name="tension"
                     value={form.tension}
                     onChange={handleChange}
+                    placeholder="Exemple : 120/80 mmHg"
                     required
                   />
                 </div>

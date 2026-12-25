@@ -754,6 +754,7 @@ const MedicalForm = () => {
                     type="text"
                     name="PressionArterielle"
                     value={form.PressionArterielle}
+                    placeholder="Exemple : 120/80 mmHg"
                     onChange={handleChange}
                   />
                 </div>

@@ -24,7 +24,7 @@ export default function Specialiste() {
         <h1 className={styles.title}></h1>
         <nav>
           <ul className={styles.specialtiesMenu}>
-          <li><Link href="/blog/MedecineInterne">Medecine Interne</Link></li>
+          <li><Link href="/blog/MedecineInterne">Médecine Interne</Link></li>
           <li><Link href="/blog/Pediatre">Pédiatrie</Link></li>
             <li><Link href="/blog/Gynecologue">Gynécologie et obstétrique</Link></li>
             
@@ -50,7 +50,7 @@ export default function Specialiste() {
         <Link href="/blog/pageAcceuil">Acceuil</Link>
       </li>
             
-            <li><Link href="/general/general">Médecin généraliste</Link></li>
+            <li><Link href="/general/general">Médecine générale</Link></li>
             <li><Link href="/general/urgence">Urgence</Link></li>
           </ul>
         </nav>

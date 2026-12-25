@@ -804,15 +804,16 @@ const MedicalForm = () => {
                 </div>
 
                 <div className={styles["form-group"]}>
-                  <label>Âge :</label>
+  <label>Âge :</label>
 
-                  <input
-                    type="number"
-                    name="age"
-                    value={form.age}
-                    onChange={handleChange}
-                  />
-                </div>
+  <input
+    type="number"
+    name="age"
+    value={form.age}
+    onChange={handleChange}
+    placeholder="le nombre de jours"
+  />
+</div>
 
                 <div className={styles["form-group"]}>
                   <label>Poids (Kg) :</label>
@@ -961,7 +962,7 @@ const MedicalForm = () => {
 
                 <div className={styles["form-group"]}>
                   <label>
-                    Si vous aviez eu des maladies dans le passé,
+                    Si la maman a eu des maladies dans le passé,
                     quels médicaments, aliments ou autres substances
                     provoquent des allergies ?
                   </label>

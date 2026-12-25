@@ -101,6 +101,15 @@ interface Reponse {
   suivi?: Suivi[];
 }
 
+interface ChatMessage {
+  id: string;
+  auteurEmail: string;
+  role: "patient" | "medecin";
+  contenu: string;
+  dateEnvoi: string | null;
+  lu: boolean;
+}
+
 interface Grossesse {
   grossesseId: string;
   email: string;
@@ -240,6 +249,10 @@ export default function Urgence2() {
   const [selectedConsultation, setSelectedConsultation] =
     useState<Consultation | null>(null);
 
+  // Patient ouvert dans la liste : les fiches sont affichées après sélection.
+  const [patientSelectionneEmail, setPatientSelectionneEmail] =
+    useState<string | null>(null);
+
   const [historique, setHistorique] =
     useState<Reponse[]>([]);
 
@@ -247,6 +260,22 @@ export default function Urgence2() {
     useState<Reponse | null>(null);
 
   const [reponse, setReponse] = useState("");
+  // ==========================================
+// ÉTATS DU CHAT MÉDECIN-PATIENT
+// ==========================================
+
+const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
+
+const [chatContenu, setChatContenu] = useState("");
+
+const [chatOuvert, setChatOuvert] = useState(false);
+
+const [chatLoading, setChatLoading] = useState(false);
+
+const [chatEnvoi, setChatEnvoi] = useState(false);
+
+const [chatErreur, setChatErreur] = useState("");
+
   const [ordonnance, setOrdonnance] = useState("");
 
   const [rechercheFicheNumero, setRechercheFicheNumero] =
@@ -320,7 +349,7 @@ export default function Urgence2() {
       const token = await getToken();
 
       const response = await axios.get<Consultation[]>(
-        "/api/apiAffichage",
+        "/api/apiAffichageDocta",
         {
           headers: {
             Authorization: `Bearer ${token}`,
@@ -643,6 +672,8 @@ export default function Urgence2() {
 
     setSelectedConsultation(null);
 
+    setPatientSelectionneEmail(null);
+
     setHistorique([]);
 
     setSelectedReponse(null);
@@ -682,7 +713,7 @@ export default function Urgence2() {
       const token = await getToken();
 
       const response = await axios.get<Reponse[]>(
-        "/api/apiHistorique",
+        "/api/apiHistoriqueDocta",
         {
           params: {
             statut,
@@ -786,6 +817,144 @@ export default function Urgence2() {
     specialiteAutorisee &&
     (!ficheAttribuee || estResponsable)
   );
+
+  // ===================================================
+  // CHAT MÉDECIN-PATIENT
+  // ===================================================
+
+  const initialiserChat = useCallback(async () => {
+    if (
+      roleUtilisateur !== "medecin" ||
+      !selectedConsultation ||
+      !selectedConsultation.medecinResponsable ||
+      selectedConsultation.medecinResponsable.toLowerCase() !== medecinEmail.toLowerCase()
+    ) {
+      setChatOuvert(false);
+      setChatMessages([]);
+      setChatContenu("");
+      return;
+    }
+
+    try {
+      setChatLoading(true);
+      setChatErreur("");
+      const token = await getToken();
+
+      await axios.post(
+        "/api/apiChatInitialiser",
+        { ficheNumero: selectedConsultation.ficheNumero },
+        { headers: { Authorization: `Bearer ${token}` } }
+      );
+
+      setChatOuvert(true);
+    } catch (error: unknown) {
+      setChatOuvert(false);
+      if (axios.isAxiosError(error)) {
+        setChatErreur(
+          error.response?.data?.error ||
+          "Impossible d'ouvrir la conversation."
+        );
+      } else {
+        setChatErreur("Impossible d'ouvrir la conversation.");
+      }
+    } finally {
+      setChatLoading(false);
+    }
+  }, [roleUtilisateur, selectedConsultation, medecinEmail, getToken]);
+
+  const chargerMessagesChat = useCallback(async () => {
+    if (!selectedConsultation || !chatOuvert) return;
+
+    try {
+      const token = await getToken();
+      const response = await axios.get(
+        "/api/apiChatMessagesDocta",
+        {
+          params: { ficheNumero: selectedConsultation.ficheNumero },
+          headers: { Authorization: `Bearer ${token}` },
+        }
+      );
+      setChatMessages(
+        Array.isArray(response.data?.messages) ? response.data.messages : []
+      );
+    } catch (error) {
+      console.error("Erreur chargement des messages du chat :", error);
+    }
+  }, [selectedConsultation, chatOuvert, getToken]);
+
+  const envoyerMessageChat = async () => {
+    if (
+      !selectedConsultation ||
+      !chatContenu.trim() ||
+      chatEnvoi ||
+      !chatOuvert
+    ) return;
+
+    try {
+      setChatEnvoi(true);
+      setChatErreur("");
+      const token = await getToken();
+
+      await axios.post(
+        "/api/apiChatEnvoyer",
+        {
+          ficheNumero: selectedConsultation.ficheNumero,
+          contenu: chatContenu.trim(),
+        },
+        { headers: { Authorization: `Bearer ${token}` } }
+      );
+
+      setChatContenu("");
+      await chargerMessagesChat();
+    } catch (error: unknown) {
+      if (axios.isAxiosError(error)) {
+        setChatErreur(
+          error.response?.data?.error ||
+          "Impossible d'envoyer le message."
+        );
+      } else {
+        setChatErreur("Impossible d'envoyer le message.");
+      }
+    } finally {
+      setChatEnvoi(false);
+    }
+  };
+
+  // Le médecin responsable initialise le chat.
+// Un autre médecin autorisé peut seulement lire une conversation existante.
+useEffect(() => {
+  if (roleUtilisateur !== "medecin" || !selectedConsultation) {
+    setChatOuvert(false);
+    setChatMessages([]);
+    setChatContenu("");
+    setChatErreur("");
+    return;
+  }
+
+  setChatMessages([]);
+  setChatContenu("");
+  setChatErreur("");
+
+  if (estResponsable) {
+    initialiserChat();
+  } else {
+    // Ne jamais initialiser une conversation depuis le compte d'un consultant.
+    // L'API de lecture vérifie les droits et l'existence du chat.
+    setChatOuvert(true);
+  }
+}, [roleUtilisateur, selectedConsultation?.ficheNumero, estResponsable, initialiserChat]);
+
+// Actualisation des messages toutes les cinq secondes.
+  useEffect(() => {
+    if (!chatOuvert) return;
+
+    chargerMessagesChat();
+    const intervalle = setInterval(() => {
+      chargerMessagesChat();
+    }, 5000);
+
+    return () => clearInterval(intervalle);
+  }, [chatOuvert, chargerMessagesChat]);
 
   // ===================================================
   // ENVOI OU MODIFICATION D'UNE RÉPONSE
@@ -1010,19 +1179,19 @@ export default function Urgence2() {
   // FORMATAGE DES DATES
   // ===================================================
 
-  const formaterDate = (date: string) => {
+  const formaterDate = (date: string | Date | null | undefined): string => {
+  if (!date) return "Date inconnue";
 
-    if (!date) return "Date inconnue";
+  const d = date instanceof Date ? date : new Date(date);
 
-    const parsedDate = new Date(date);
+  if (Number.isNaN(d.getTime())) return "Date invalide";
 
-    if (isNaN(parsedDate.getTime())) {
-      return date;
-    }
+  const jour = String(d.getDate()).padStart(2, "0");
+  const mois = String(d.getMonth() + 1).padStart(2, "0");
+  const annee = d.getFullYear();
 
-    return parsedDate.toLocaleString("fr-FR");
-
-  };
+  return `${jour}/${mois}/${annee}`;
+};
 
   // ===================================================
   // GROUPEMENT DES CONSULTATIONS CPN
@@ -1121,6 +1290,43 @@ export default function Urgence2() {
       consultation =>
         consultation.specialite?.trim().toLowerCase() !== "cpn"
     );
+
+  // Regrouper les consultations ordinaires par patient, au lieu d'afficher
+  // directement une ligne par fiche. L'e-mail sert de clé stable.
+  const patientsOrdinaires = useMemo(() => {
+    const groupes = new Map<string, Consultation[]>();
+
+    consultationsOrdinaires.forEach(consultation => {
+      const email = consultation.email?.trim().toLowerCase();
+      if (!email) return;
+      const groupe = groupes.get(email) || [];
+      groupe.push(consultation);
+      groupes.set(email, groupe);
+    });
+
+    return Array.from(groupes.entries()).map(([email, fiches]) => ({
+      email,
+      nom: fiches.find(f => f.username?.trim())?.username || email,
+      fiches: fiches.sort((a, b) =>
+        String(b.dateEnregistrement || "").localeCompare(
+          String(a.dateEnregistrement || "")
+        )
+      ),
+    })).sort((a, b) => a.nom.localeCompare(b.nom, "fr"));
+  }, [consultationsOrdinaires]);
+
+  // Une fois le patient ouvert, afficher toutes ses fiches renvoyées par
+  // l'API, y compris celles d'autres spécialités et les fiches CPN.
+  const fichesPatientSelectionne = useMemo(() => {
+    if (!patientSelectionneEmail) return [];
+    return consultationsActuelles.filter(consultation =>
+      consultation.email?.trim().toLowerCase() === patientSelectionneEmail
+    ).sort((a, b) =>
+      String(b.dateEnregistrement || "").localeCompare(
+        String(a.dateEnregistrement || "")
+      )
+    );
+  }, [consultationsActuelles, patientSelectionneEmail]);
 
   // ===================================================
   // RECHERCHE D'UN TRIMESTRE DANS UNE GROSSESSE
@@ -1548,6 +1754,7 @@ export default function Urgence2() {
             onClick={() => {
               setSectionActive("consultations");
               setSelectedConsultation(null);
+              setPatientSelectionneEmail(null);
               setSelectedReponse(null);
               setMessage("");
             }}
@@ -1574,6 +1781,7 @@ export default function Urgence2() {
             onClick={() => {
               setSectionActive("cpn");
               setSelectedConsultation(null);
+              setPatientSelectionneEmail(null);
               setSelectedReponse(null);
               setMessage("");
             }}
@@ -1694,61 +1902,117 @@ export default function Urgence2() {
 
             <h2>Consultations médicales</h2>
 
-            {consultationsOrdinaires.length === 0 ? (
+            {patientsOrdinaires.length === 0 ? (
 
               <p style={{ color: "#003366" }}>
-                Aucune consultation ordinaire disponible.
+                Aucun patient n'a soumis de consultation ordinaire dans les données autorisées.
               </p>
 
             ) : (
 
-              <ul className={styles.list2}>
+              <div style={{ display: "grid", gap: 12 }}>
+                {patientsOrdinaires.map(patient => {
+                  const ouvert = patientSelectionneEmail === patient.email;
+                  return (
+                    <div
+                      key={patient.email}
+                      style={{
+                        padding: 15,
+                        border: ouvert ? "2px solid #1672b8" : "1px solid #d5dce5",
+                        borderRadius: 9,
+                        background: "white",
+                        color: "#222",
+                      }}
+                    >
+                      <div style={{
+                        display: "flex",
+                        justifyContent: "space-between",
+                        alignItems: "center",
+                        gap: 12,
+                        flexWrap: "wrap",
+                      }}>
+                        <div>
+                          <strong style={{ color: "#1672b8", fontSize: 16 }}>
+                            {patient.nom}
+                          </strong>
+                          <div style={{ fontSize: 12, color: "#666", marginTop: 4 }}>
+                            {patient.email}
+                          </div>
+                          <div style={{ fontSize: 13, marginTop: 5 }}>
+                            {patient.fiches.length} fiche(s) dans cette liste
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setPatientSelectionneEmail(
+                            ouvert ? null : patient.email
+                          )}
+                          style={{
+                            padding: "9px 13px",
+                            background: "#1672b8",
+                            color: "white",
+                            border: 0,
+                            borderRadius: 5,
+                            cursor: "pointer",
+                          }}
+                        >
+                          {ouvert ? "Masquer les fiches" : "Voir les fiches"}
+                        </button>
+                      </div>
 
-                {consultationsOrdinaires.map(consultation => (
-
-                  <li
-                    key={consultation.id}
-                    className={styles.listItem2}
-                    onClick={() =>
-                      handleSelectConsultation(consultation)
-                    }
-                    style={{
-                      cursor: "pointer",
-                      backgroundColor:
-                        consultation.medecinResponsable
-                          ? "#176B45"
-                          : "#2D5DFA",
-                      color: "white",
-                      marginBottom: 5,
-                    }}
-                  >
-
-                    {consultation.ficheNumero}
-
-                    {" - "}
-
-                    {consultation.specialite}
-
-                    {consultation.medecinResponsable && (
-
-                      <span style={{ fontSize: 12 }}>
-
-                        {" (Attribuée à "}
-                        {consultation.medecinResponsable}
-                        {")"}
-
-                      </span>
-
-                    )}
-
-                  </li>
-
-                ))}
-
-              </ul>
+                      {ouvert && (
+                        <div style={{ marginTop: 14, borderTop: "1px solid #ddd", paddingTop: 12 }}>
+                          <strong>Fiches de ce patient</strong>
+                          {fichesPatientSelectionne.map(fiche => (
+                            <div
+                              key={fiche.id || fiche.ficheNumero}
+                              style={{
+                                display: "flex",
+                                justifyContent: "space-between",
+                                alignItems: "center",
+                                gap: 10,
+                                flexWrap: "wrap",
+                                padding: 10,
+                                marginTop: 8,
+                                background: "#f4f7fa",
+                                borderRadius: 6,
+                              }}
+                            >
+                              <div>
+                                <strong>{fiche.ficheNumero}</strong>
+                                <div style={{ fontSize: 13, color: "#555" }}>
+                                  Spécialité : {fiche.specialite || "Non précisée"}
+                                </div>
+                                <div style={{ fontSize: 12, color: fiche.medecinResponsable ? "#198754" : "#b45309" }}>
+                                  {fiche.medecinResponsable
+                                    ? `Attribuée à ${fiche.medecinResponsable}`
+                                    : "Non attribuée"}
+                                </div>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => handleSelectConsultation(fiche)}
+                                style={{
+                                  padding: "8px 12px",
+                                  background: "#1672b8",
+                                  color: "white",
+                                  border: 0,
+                                  borderRadius: 5,
+                                  cursor: "pointer",
+                                }}
+                              >
+                                Ouvrir la fiche
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
 
             )}
-
           </>
 
         )}
@@ -1776,8 +2040,7 @@ export default function Urgence2() {
             }}>
 
               Les consultations CPN sont regroupées par grossesse.
-              Sélectionnez une grossesse pour consulter les différents
-              trimestres et répondre à chaque fiche.
+              Sélectionnez une période pour une grossesse donnée et répondre à chaque fiche.
 
             </p>
 
@@ -2232,7 +2495,14 @@ export default function Urgence2() {
               </thead>
 
               <tbody>
+ {(() => {
+    console.log(
+      "DONNÉES DE LA FICHE :",
+      selectedConsultation
+    );
 
+    return null;
+  })()}
                 {Object.entries(selectedConsultation).map(
                   ([key, value]) => {
 
@@ -2247,6 +2517,7 @@ export default function Urgence2() {
                         "historique",
                         "medecinResponsable",
                         "dateAttribution",
+                        "createdAt",
                         "grossesseId",
                       ].includes(key) ||
                       value === undefined ||
@@ -2271,7 +2542,9 @@ export default function Urgence2() {
                         </td>
 
                         <td>
-                          {String(value)}
+                          {key === "dateEnregistrement"
+  ? formaterDate(String(value))
+  : String(value)}
                         </td>
 
                       </tr>
@@ -2838,12 +3111,12 @@ export default function Urgence2() {
 
               <div style={{ marginTop: 25 }}>
 
-                <h4>Suivi médical</h4>
+                <h4></h4>
 
                 {!selectedReponse.suivi ||
                 selectedReponse.suivi.length === 0 ? (
 
-                  <p>Aucun suivi disponible.</p>
+                  <p></p>
 
                 ) : (
 
@@ -2937,38 +3210,144 @@ export default function Urgence2() {
 
           )}
 
-          {/* ESPACE CHAT */}
+          {/* CHAT MÉDECIN-PATIENT : visible uniquement pour le médecin responsable */}
+          {roleUtilisateur === "medecin" && selectedConsultation && (
+            <div
+              style={{
+                marginTop: 30,
+                padding: 18,
+                border: "1px solid #d8e2ec",
+                borderRadius: 10,
+                backgroundColor: "#f8fbff",
+              }}
+            >
+              <h4 style={{ color: "#1672b8", marginTop: 0 }}>
+                <FaComments style={{ marginRight: 8 }} />
+                Discussion avec le patient
+              </h4>
 
-          <div style={{
-            marginTop: 30,
-            padding: 18,
-            border: "1px dashed #999",
-            borderRadius: 8,
-            backgroundColor: "#f8f9fa",
-            color: "#555",
-          }}>
+              {!estResponsable && (
+                <p style={{ color: "#666", fontSize: 13, marginTop: 0 }}>
+                  Consultation en lecture seule : vous ne pouvez pas envoyer de messages.
+                </p>
+              )}
 
-            <h4 style={{ color: "#1672b8" }}>
+              {chatLoading && !chatOuvert ? (
+                <p><FaSpinner className="fa-spin" /> Ouverture de la conversation...</p>
+              ) : chatErreur && !chatOuvert ? (
+                <p style={{ color: "#c62828" }}>{chatErreur}</p>
+              ) : chatOuvert ? (
+                <>
+                  <div
+                    style={{
+                      height: 300,
+                      overflowY: "auto",
+                      padding: 12,
+                      backgroundColor: "white",
+                      border: "1px solid #e1e7ee",
+                      borderRadius: 8,
+                      marginBottom: 12,
+                    }}
+                  >
+                    {chatMessages.length === 0 ? (
+                      <p style={{ color: "#777", textAlign: "center" }}>
+                        Aucun message pour le moment. Vous pouvez commencer la discussion.
+                      </p>
+                    ) : (
+                      chatMessages.map((msg) => {
+                        const estMonMessage =
+                          msg.auteurEmail?.toLowerCase() === medecinEmail.toLowerCase();
+                        return (
+                          <div
+                            key={msg.id}
+                            style={{
+                              display: "flex",
+                              justifyContent: estMonMessage ? "flex-end" : "flex-start",
+                              marginBottom: 10,
+                            }}
+                          >
+                            <div
+                              style={{
+                                maxWidth: "80%",
+                                padding: "9px 12px",
+                                borderRadius: 10,
+                                backgroundColor: estMonMessage ? "#d9efff" : "#eeeeee",
+                                overflowWrap: "anywhere",
+                              }}
+                            >
+                              <div style={{ fontSize: 11, fontWeight: "bold", marginBottom: 4 }}>
+                                {estMonMessage ? "Vous" : msg.role === "patient" ? "Patient" : "Médecin responsable"}
+                              </div>
+                              <div style={{ whiteSpace: "pre-wrap" }}>{msg.contenu}</div>
+                              <div style={{ fontSize: 10, color: "#666", marginTop: 5, textAlign: "right" }}>
+                                {msg.dateEnvoi && !Number.isNaN(new Date(msg.dateEnvoi).getTime())
+                                  ? new Date(msg.dateEnvoi).toLocaleString("fr-FR")
+                                  : ""}
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      })
+                    )}
+                  </div>
 
-              <FaComments style={{ marginRight: 8 }} />
+                  {chatErreur && (
+                    <p style={{ color: "#c62828", marginTop: 0 }}>{chatErreur}</p>
+                  )}
 
-              Communication avec le patient
-
-            </h4>
-
-            <p style={{ marginTop: 8 }}>
-
-              Un espace de discussion sera bientôt disponible
-              pour permettre au médecin de communiquer directement
-              avec le patient.
-
-            </p>
-
-            <small>
-              Fonctionnalité en préparation.
-            </small>
-
-          </div>
+                  {estResponsable && (
+                    <>
+                  <div style={{ display: "flex", gap: 8, alignItems: "flex-end" }}>
+                    <textarea
+                      value={chatContenu}
+                      onChange={(e) => setChatContenu(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" && !e.shiftKey) {
+                          e.preventDefault();
+                          envoyerMessageChat();
+                        }
+                      }}
+                      placeholder="Écrire un message au patient..."
+                      rows={3}
+                      maxLength={4000}
+                      style={{
+                        flex: 1,
+                        minWidth: 0,
+                        padding: 10,
+                        border: "1px solid #cbd5e1",
+                        borderRadius: 7,
+                        resize: "vertical",
+                        color: "#222",
+                      }}
+                    />
+                    <button
+                      type="button"
+                      onClick={envoyerMessageChat}
+                      disabled={!chatContenu.trim() || chatEnvoi}
+                      style={{
+                        padding: "11px 15px",
+                        border: "none",
+                        borderRadius: 7,
+                        backgroundColor: !chatContenu.trim() || chatEnvoi ? "#9bbbd2" : "#1672b8",
+                        color: "white",
+                        cursor: !chatContenu.trim() || chatEnvoi ? "not-allowed" : "pointer",
+                        minHeight: 42,
+                      }}
+                    >
+                      {chatEnvoi ? <FaSpinner className="fa-spin" /> : <FaPaperPlane />}
+                    </button>
+                  </div>
+                  <small style={{ display: "block", color: "#666", marginTop: 6 }}>
+                    Entrée pour envoyer · Maj + Entrée pour aller à la ligne
+                  </small>
+                    </>
+                  )}
+                </>
+              ) : (
+                <p style={{ color: "#666" }}>La conversation n'est pas disponible pour cette fiche.</p>
+              )}
+            </div>
+          )}
 
         </div>
 
@@ -3034,3 +3413,4 @@ export default function Urgence2() {
   );
 
 }
+
