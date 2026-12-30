@@ -17,6 +17,7 @@ const SPECIALITES: Record<string, string> = {
   "cardiologie": "CARDIO",
   "gastroEnterino": "GASTRO",
   "nephologie": "NEPHO",
+  "gynecologie": "GYNE",
   "autre": "AUT",
 };
 

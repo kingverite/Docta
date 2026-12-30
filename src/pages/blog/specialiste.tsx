@@ -26,7 +26,8 @@ export default function Specialiste() {
           <ul className={styles.specialtiesMenu}>
           <li><Link href="/blog/MedecineInterne">Médecine Interne</Link></li>
           <li><Link href="/blog/Pediatre">Pédiatrie</Link></li>
-            <li><Link href="/blog/Gynecologue">Gynécologie et obstétrique</Link></li>
+            <li><Link href="/Gynecologue/FormulaireGynecologie">Gynécologie</Link></li>
+            <li><Link href="/blog/Gynecologue">obstétrique</Link></li>
             
 
            {/* <li><Link href="/blog/Neurochirurgien">Churirgie</Link></li>
