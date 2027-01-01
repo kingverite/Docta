@@ -508,11 +508,11 @@ const PageGestionSpecialites: React.FC = () => {
                   {medecinsFiltres.map((medecin) => (
                     <tr key={medecin.email}>
 
-                      <td>
+                     {/*   <td>
                         {medecin.prenom || medecin.nom
                           ? `${medecin.prenom} ${medecin.nom}`
                           : medecin.username || "Non renseigné"}
-                      </td>
+                      </td>*/}
 
                       <td>{medecin.email}</td>
 

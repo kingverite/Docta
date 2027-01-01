@@ -218,7 +218,36 @@ return (
         <option value="Neurologue">
           Neurologue
         </option>
+
+        <option value="Infectionlogue">
+          Infectionlogue
+        </option>
+
+<option value="Pneumologue">
+          Pneumologue
+        </option>
+
+        <option value="Cardiologue">
+          Cardiologue
+        </option>
+
+        <option value="GastroEnterologue">
+          GastroEnterologue
+        </option>
+        <option value="Nephologue">
+          Nephologue
+        </option>
+        <option value="Obstetricien">
+          Obstétricien
+        </option>
+
+         <option value="Autres">
+          Autre
+        </option>
+
       </select>
+
+      
 
       {/* Bouton d'enregistrement */}
       <button
